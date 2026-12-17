@@ -1,16 +1,26 @@
+
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DJ Puzzle – G0368</title>
-<link rel="stylesheet" href="style.css"></head>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="DJ Puzzle - A fun rhythm-based puzzle game with four challenging levels.">
+  <meta name="theme-color" content="#120d26">
+  <title>DJ Puzzle – G0368</title>
+  <link rel="stylesheet" href="style.css">
+</head>
 <body>
-<main id="app">
-  <div id="bar" hidden>
-    <button data-act="pause">Pause</button>
-    <button data-act="restart">Restart level</button>
-    <button data-act="menu">Menu</button>
-  </div>
-  <div id="stage"><canvas id="c" width="960" height="600" aria-label="DJ Puzzle game board"></canvas><div id="ov"></div></div>
-</main>
-<script src="game.js"></script>
-</body></html>
+  <main id="app">
+    <div id="bar" hidden>
+      <button data-act="pause">Pause</button>
+      <button data-act="restart">Restart level</button>
+      <button data-act="menu">Menu</button>
+    </div>
+    <div id="stage">
+      <canvas id="c" width="960" height="600" aria-label="DJ Puzzle game board"></canvas>
+      <div id="ov"></div>
+    </div>
+  </main>
+  <script src="game.js"></script>
+</body>
+</html>
