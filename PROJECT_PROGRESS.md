@@ -160,3 +160,16 @@ DJ-Puzzle/
 ---
 
 *Project G0368 – DJ Puzzle*
+
+
+## 13. Recent Usability Improvements
+
+- Added an in-game sound toggle with an accessible pressed state.
+- Added a fallback message for browsers that do not support the Canvas element.
+- Added visible styling for the sound toggle state.
+- Added automatic pause when the browser tab becomes hidden during active gameplay.
+
+## 14. Validation Notes
+
+- JavaScript syntax should be checked with `node --check game.js`.
+- Manual browser testing is still required for audio toggle behavior, tab-switch pause/resume, all four levels, and mobile interaction.
