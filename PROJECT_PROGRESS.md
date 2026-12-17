@@ -47,6 +47,9 @@ The required game features include:
 | Pause and game-over screens | Completed |
 | Final completion screen | Completed |
 | Keyboard, mouse, and touch input | Completed |
+| Drag cancellation recovery | Implemented |
+| Keyboard navigation without page scrolling | Implemented |
+| Screen-reader announcements for overlay screens | Implemented |
 | Responsive canvas interface | Completed |
 | Local Storage level progression | Completed |
 
@@ -126,6 +129,7 @@ DJ-Puzzle/
 
 - JavaScript syntax was checked using `node --check`.
 - Full browser-based gameplay testing was not completed during the authoring session.
+- Recent usability updates include drag-cancellation recovery, keyboard scroll prevention, and live announcements for changing overlay screens.
 - All four levels should be manually tested to verify gameplay behavior.
 - The level configurations are maintained in the `LV` array inside `game.js`.
 
