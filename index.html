@@ -14,10 +14,13 @@
     <div id="bar" hidden>
       <button data-act="pause">Pause</button>
       <button data-act="restart">Restart level</button>
+      <button data-act="sound" aria-pressed="true">Sound: On</button>
       <button data-act="menu">Menu</button>
     </div>
     <div id="stage">
-      <canvas id="c" width="960" height="600" aria-label="DJ Puzzle game board"></canvas>
+      <canvas id="c" width="960" height="600" aria-label="DJ Puzzle game board">
+        Your browser does not support HTML canvas. Please use a modern browser to play DJ Puzzle.
+      </canvas>
       <div id="ov" role="status" aria-live="polite" aria-atomic="true"></div>
     </div>
   </main>
