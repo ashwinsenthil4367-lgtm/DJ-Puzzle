@@ -148,6 +148,28 @@ ul {
   margin-top: 14px;
 }
 
+/* Mobile responsive layout */
+@media (max-width: 600px) {
+  #app {
+    padding: 5px;
+    gap: 6px;
+  }
+
+  #bar {
+    gap: 5px;
+  }
+
+  #bar button {
+    padding: 7px 10px;
+    font-size: 13px;
+  }
+
+  #stage {
+    border-width: 2px;
+    border-radius: 10px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;
