@@ -109,6 +109,13 @@ DJ Puzzle runs directly in a modern web browser.
 
 No backend server or external dependencies are required.
 
+## 🧰 Troubleshooting
+
+- **No sound:** Start the game by clicking a menu button. Browsers generally require a user interaction before audio can play.
+- **Progress not retained:** Level unlocks are saved in the browser's Local Storage. Use the same browser and site context to retain that progress.
+- **Game board sizing:** The canvas scales to fit the available browser window while preserving its original proportions.
+- **Unexpected gameplay behavior:** Refresh the page and retry the affected level. Check the browser developer console for JavaScript errors when reporting a bug.
+
 ## 📌 Project Details
 
 | Property | Details |
