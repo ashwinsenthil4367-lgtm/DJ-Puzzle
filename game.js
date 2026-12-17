@@ -244,6 +244,15 @@ document.addEventListener('click', e => {
 });
 
 // ---------- gameplay ----------
+function clearSlot(t, s) {
+ const track = tracks[t];
+ if (!track || track.lock.includes(s) || !track.slots[s]) return false;
+ track.slots[s] = null;
+ result = null;
+ sfx.pop();
+ return true;
+}
+
 function place(t, s, tile) {
  if (tracks[t].lock.includes(s)) {
    shake[t + ',' + s] = .3;
@@ -256,7 +265,6 @@ function place(t, s, tile) {
  tracks[t].slots[s] = tile;
  sfx.pop();
  result = null;
- tile.forEach(st => st.split('').forEach(c => 0));
  hit(tile[0][0] || 'H');
  return true;
 }
@@ -414,7 +422,7 @@ cv.addEventListener('pointerdown', e => {
    shake[sl.t + ',' + sl.s] = .3;
    sfx.nope();
  } else if (tile) {
-   tracks[sl.t].slots[sl.s] = null;
+   clearSlot(sl.t, sl.s);
    drag = { tile, from: sl, sx: p.x, sy: p.y, x: p.x, y: p.y, moved: true };
  }
 });
@@ -425,6 +433,15 @@ cv.addEventListener('pointermove', e => {
  drag.x = p.x;
  drag.y = p.y;
  if (Math.hypot(p.x - drag.sx, p.y - drag.sy) > 6) drag.moved = true;
+});
+
+cv.addEventListener('pointercancel', () => {
+ if (!drag) return;
+ if (drag.from) {
+   const { t, s } = drag.from;
+   if (!tracks[t].slots[s]) tracks[t].slots[s] = drag.tile;
+ }
+ drag = null;
 });
 
 cv.addEventListener('pointerup', e => {
@@ -451,8 +468,7 @@ cv.addEventListener('pointerup', e => {
 cv.addEventListener('contextmenu', e => {
  e.preventDefault();
  const p = pt(e), sl = state === 'play' && slotAt(p.x, p.y);
- if (sl && !tracks[sl.t].lock.includes(sl.s))
-   tracks[sl.t].slots[sl.s] = null;
+ if (sl) clearSlot(sl.t, sl.s);
 });
 
 // Handle keyboard shortcuts and grid navigation
@@ -473,13 +489,21 @@ document.addEventListener('keydown', e => {
  if (state !== 'play') return;
 
  if (/^[1-7]$/.test(k) && tiles[+k - 1]) sel = tiles[+k - 1];
- else if (k === 'arrowright') cur.s = Math.min(cur.s + 1, tracks[cur.t].slots.length - 1);
- else if (k === 'arrowleft') cur.s = Math.max(cur.s - 1, 0);
+ else if (k === 'arrowright') {
+   e.preventDefault();
+   cur.s = Math.min(cur.s + 1, tracks[cur.t].slots.length - 1);
+ }
+ else if (k === 'arrowleft') {
+   e.preventDefault();
+   cur.s = Math.max(cur.s - 1, 0);
+ }
  else if (k === 'arrowdown') {
+   e.preventDefault();
    cur.t = Math.min(cur.t + 1, tracks.length - 1);
    cur.s = Math.min(cur.s, tracks[cur.t].slots.length - 1);
  }
  else if (k === 'arrowup') {
+   e.preventDefault();
    cur.t = Math.max(cur.t - 1, 0);
    cur.s = Math.min(cur.s, tracks[cur.t].slots.length - 1);
  }
@@ -488,7 +512,8 @@ document.addEventListener('keydown', e => {
    e.preventDefault();
  }
  else if (k === 'backspace' || k === 'delete') {
-   if (!tracks[cur.t].lock.includes(cur.s)) tracks[cur.t].slots[cur.s] = null;
+   e.preventDefault();
+   clearSlot(cur.t, cur.s);
  }
  else if (k === 't') startTest();
 });
