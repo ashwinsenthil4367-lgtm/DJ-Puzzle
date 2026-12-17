@@ -180,3 +180,19 @@ ul {
     transition: none !important;
   }
 }
+
+/* Clear visual state for the audio toggle and keyboard focus. */
+button[aria-pressed="false"] {
+  border-color: var(--amber);
+  color: var(--amber);
+  background: #241c4f;
+}
+
+button[aria-pressed="true"] {
+  border-color: var(--cyan);
+}
+
+#stage:focus-within {
+  outline: 2px solid var(--amber);
+  outline-offset: 3px;
+}
