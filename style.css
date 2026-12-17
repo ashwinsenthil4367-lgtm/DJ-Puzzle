@@ -33,8 +33,7 @@ body {
 
 #stage {
   position: relative;
-  width: 100%;
-  max-width: 960px;
+  width: min(100%, 960px, calc((100vh - 90px) * 1.6));
   aspect-ratio: 960 / 600;
   border: 3px solid #3b2d78;
   border-radius: 14px;
@@ -149,6 +148,12 @@ ul {
 }
 
 /* Mobile responsive layout */
+@supports (height: 100svh) {
+  #stage {
+    width: min(100%, 960px, calc((100svh - 90px) * 1.6));
+  }
+}
+
 @media (max-width: 600px) {
   #app {
     padding: 5px;
