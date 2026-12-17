@@ -36,6 +36,7 @@ const cv = document.getElementById('c'), ctx = cv.getContext('2d'), ov = documen
 
 // ---------- audio ----------
 let ac;
+let soundEnabled = true;
 
 function A() {
  if (!ac) {
@@ -46,6 +47,7 @@ function A() {
 }
 
 function tone(f, d, type, v, f2) {
+ if (!soundEnabled) return;
  const a = A();
  if (!a) return;
  const t = a.currentTime, o = a.createOscillator(), g = a.createGain();
@@ -61,6 +63,7 @@ function tone(f, d, type, v, f2) {
 }
 
 function noise(d, hp, v) {
+ if (!soundEnabled) return;
  const a = A();
  if (!a) return;
  const n = Math.floor(a.sampleRate * d), b = a.createBuffer(1, n, a.sampleRate), x = b.getChannelData(0);
@@ -227,13 +230,27 @@ function pause() {
  }
 }
 
+function toggleSound(button) {
+ soundEnabled = !soundEnabled;
+ if (button) {
+   button.textContent = soundEnabled ? 'Sound: On' : 'Sound: Off';
+   button.setAttribute('aria-pressed', String(soundEnabled));
+ }
+}
+
 const acts = {
  levels, help, menu, pause, resume: pause,
+ sound: toggleSound,
  go: b => { A(); score = 0; initLevel(+b.dataset.i); },
  next: () => initLevel(level + 1),
  restart: () => { if (state === 'menu') return; score = scoreStart; initLevel(level); },
  again: () => { score = 0; initLevel(0); }
 };
+
+// Pause an active level when the player switches tabs or minimizes the browser.
+document.addEventListener('visibilitychange', () => {
+ if (document.hidden && state === 'play') pause();
+});
 
 document.addEventListener('click', e => {
  const b = e.target.closest('[data-act]');
