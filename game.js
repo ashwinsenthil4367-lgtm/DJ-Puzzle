@@ -987,31 +987,41 @@
         ctx.fillStyle = "rgba(27, 12, 46, 0.96)";
         ctx.strokeStyle = "rgba(255, 42, 133, 0.45)";
         ctx.lineWidth = 2;
-        this.roundRect(ctx, 160, 75, 640, 470, 20, true, true);
+        this.roundRect(ctx, 80, 45, 800, 510, 20, true, true);
 
         ctx.fillStyle = "#ffe600";
-        ctx.font = "bold 32px 'Segoe UI', sans-serif";
-        ctx.fillText("HOW TO PLAY", CANVAS_W / 2, 130);
+        ctx.font = "bold 30px 'Segoe UI', sans-serif";
+        ctx.fillText("HOW TO PLAY", CANVAS_W / 2, 92);
 
         ctx.textAlign = "left";
-        const instructions = [
-          { title: "1. MATCH BEAT TILES", desc: "Swap adjacent tiles to align 3 or more matching beats." },
-          { title: "2. TRIGGER COMBOS", desc: "Chain drops to multiply your score and boost the EQ." },
-          { title: "3. HIT THE TARGET", desc: "Reach the target score before you run out of moves." },
-          { title: "4. CONTROLS", desc: "Mouse/Touch: Click or drag tiles.  Keyboard: Arrows + Space/Enter." }
+        const leftCol = [
+          { title: "1. MUSICAL TILES", desc: "Color-coded beat loops (Bass, Synth, Drum, Vocal, FX)." },
+          { title: "2. TARGET RHYTHMS", desc: "Align 3+ matching tiles to drop beats & hit the target." },
+          { title: "3. SLOT PLACEMENT", desc: "Click or drag adjacent tiles to swap them into place." },
+          { title: "4. LOCKED SLOTS & OBSTACLES", desc: "Locked slots stay fixed—plan swaps around obstacles." }
+        ];
+        const rightCol = [
+          { title: "5. TESTING YOUR MIX", desc: "Watch the turntable & EQ react live as you drop beats." },
+          { title: "6. SCORING & COMBOS", desc: "Chain drops for combo multipliers & unlock new tracks." },
+          { title: "7. KEYBOARD CONTROLS", desc: "Arrow Keys: Move cursor  •  Space/Enter: Select & Swap." }
         ];
 
-        let y = 185;
-        for (const item of instructions) {
-          ctx.fillStyle = "#00f0ff";
-          ctx.font = "bold 15px 'Segoe UI', sans-serif";
-          ctx.fillText(item.title, 210, y);
+        const drawCol = (items, startX) => {
+          let y = 142;
+          for (const item of items) {
+            ctx.fillStyle = "#00f0ff";
+            ctx.font = "bold 14px 'Segoe UI', sans-serif";
+            ctx.fillText(item.title, startX, y);
 
-          ctx.fillStyle = "#d9ccf2";
-          ctx.font = "15px 'Segoe UI', sans-serif";
-          ctx.fillText(item.desc, 210, y + 22);
-          y += 66;
-        }
+            ctx.fillStyle = "#d9ccf2";
+            ctx.font = "14px 'Segoe UI', sans-serif";
+            ctx.fillText(item.desc, startX, y + 20);
+            y += 76;
+          }
+        };
+
+        drawCol(leftCol, 115);
+        drawCol(rightCol, 505);
 
         ctx.textAlign = "center";
         this.drawMenuButton(ctx, 380, 470, 200, 52, "BACK", "#00f0ff", "#11071f", this.menuHover === "BACK");
