@@ -25,6 +25,13 @@
   const INITIAL_MOVES = 25;
   const BASE_TARGET_SCORE = 1200;
 
+  const LEVELS = [
+    { id: 1, name: "First Groove", bpm: 110, target: 1200, moves: 25 },
+    { id: 2, name: "Two Decks",    bpm: 125, target: 1800, moves: 25 },
+    { id: 3, name: "Loop Lab",     bpm: 140, target: 2500, moves: 22 },
+    { id: 4, name: "Headliner",    bpm: 160, target: 3400, moves: 20 }
+  ];
+
   // ============================================================================
   // 2. PROCEDURAL WEB AUDIO ENGINE (No external assets required)
   // ============================================================================
@@ -184,6 +191,7 @@
 
       this.score = 0;
       this.level = 1;
+      this.unlockedLevel = 1;
       this.bpm = 110;
       this.movesLeft = INITIAL_MOVES;
       this.targetScore = BASE_TARGET_SCORE;
@@ -192,8 +200,8 @@
       this.selected = null; // { r, c }
       this.cursor = { r: 3, c: 3 };
       this.isBusy = false;
-      this.state = "START"; // START | HOW_TO_PLAY | PLAYING | LEVEL_COMPLETE | GAME_OVER
-      this.menuHover = null; // "PLAY" | "HOW_TO_PLAY" | "BACK" | null
+      this.state = "START"; // START | LEVEL_SELECT | HOW_TO_PLAY | PLAYING | LEVEL_COMPLETE | GAME_OVER
+      this.menuHover = null; // "PLAY" | "HOW_TO_PLAY" | "BACK" | "LVL_1".."LVL_4" | null
       this.menuAlpha = 1;
 
       this.vinylAngle = 0;
@@ -247,13 +255,14 @@
       };
     }
 
-    startNewGame() {
+    startLevel(levelId = 1) {
+      const cfg = LEVELS[levelId - 1] || LEVELS[0];
       this.audio.init();
       this.score = 0;
-      this.level = 1;
-      this.bpm = 110;
-      this.movesLeft = INITIAL_MOVES;
-      this.targetScore = BASE_TARGET_SCORE;
+      this.level = cfg.id;
+      this.bpm = cfg.bpm;
+      this.movesLeft = cfg.moves;
+      this.targetScore = cfg.target;
       this.combo = 0;
       this.selected = null;
       this.isBusy = false;
@@ -261,16 +270,13 @@
       this.initGrid();
     }
 
+    startNewGame() {
+      this.startLevel(1);
+    }
+
     nextLevel() {
-      this.level += 1;
-      this.bpm = Math.min(180, 110 + (this.level - 1) * 10);
-      this.movesLeft = INITIAL_MOVES;
-      this.targetScore = Math.floor(this.score + BASE_TARGET_SCORE * (1 + (this.level - 1) * 0.35));
-      this.combo = 0;
-      this.selected = null;
-      this.isBusy = false;
-      this.state = "PLAYING";
-      this.initGrid();
+      const nextId = Math.min(LEVELS.length, this.level + 1);
+      this.startLevel(nextId);
     }
 
     isAdjacent(a, b) {
@@ -307,6 +313,9 @@
 
       // Check win / lose conditions
       if (this.score >= this.targetScore) {
+        if (this.level >= this.unlockedLevel && this.unlockedLevel < LEVELS.length) {
+          this.unlockedLevel = this.level + 1;
+        }
         this.state = "LEVEL_COMPLETE";
         this.audio.playLevelUp();
       } else if (this.movesLeft <= 0) {
@@ -485,6 +494,18 @@
           if (x >= 360 && x <= 600 && y >= 315 && y <= 371) return "PLAY";
           // How to Play button
           if (x >= 360 && x <= 600 && y >= 390 && y <= 442) return "HOW_TO_PLAY";
+        } else if (this.state === "LEVEL_SELECT") {
+          // 2x2 grid of level cards
+          for (let i = 0; i < LEVELS.length; i++) {
+            const col = i % 2;
+            const row = Math.floor(i / 2);
+            const cx = 200 + col * 290;
+            const cy = 155 + row * 145;
+            if (x >= cx && x <= cx + 270 && y >= cy && y <= cy + 125) {
+              return `LVL_${i + 1}`;
+            }
+          }
+          if (x >= 380 && x <= 580 && y >= 475 && y <= 527) return "BACK";
         } else if (this.state === "HOW_TO_PLAY") {
           // Back button
           if (x >= 380 && x <= 580 && y >= 470 && y <= 522) return "BACK";
@@ -499,11 +520,30 @@
           const btn = getButtonAt(x, y);
           if (btn === "PLAY") {
             this.audio.playSwap();
-            this.startNewGame();
+            this.menuAlpha = 0;
+            this.state = "LEVEL_SELECT";
           } else if (btn === "HOW_TO_PLAY") {
             this.audio.playSwap();
             this.menuAlpha = 0;
             this.state = "HOW_TO_PLAY";
+          }
+          return;
+        }
+
+        if (this.state === "LEVEL_SELECT") {
+          const btn = getButtonAt(x, y);
+          if (btn === "BACK") {
+            this.audio.playSwap();
+            this.menuAlpha = 0;
+            this.state = "START";
+          } else if (btn && btn.startsWith("LVL_")) {
+            const lvlId = Number(btn.split("_")[1]);
+            if (lvlId <= this.unlockedLevel) {
+              this.audio.playSwap();
+              this.startLevel(lvlId);
+            } else {
+              this.audio.playInvalid();
+            }
           }
           return;
         }
@@ -545,7 +585,7 @@
       this.canvas.addEventListener("pointermove", (e) => {
         const { x, y } = getCanvasCoords(e.clientX, e.clientY);
 
-        if (this.state === "START" || this.state === "HOW_TO_PLAY") {
+        if (this.state === "START" || this.state === "LEVEL_SELECT" || this.state === "HOW_TO_PLAY") {
           this.menuHover = getButtonAt(x, y);
           this.canvas.style.cursor = this.menuHover ? "pointer" : "default";
           return;
@@ -890,6 +930,59 @@
 
         // How to Play Button
         this.drawMenuButton(ctx, 360, 390, 240, 52, "HOW TO PLAY", "#ff2a85", "#ffffff", this.menuHover === "HOW_TO_PLAY", true);
+      } else if (this.state === "LEVEL_SELECT") {
+        ctx.fillStyle = "rgba(27, 12, 46, 0.96)";
+        ctx.strokeStyle = "rgba(0, 240, 255, 0.4)";
+        ctx.lineWidth = 2;
+        this.roundRect(ctx, 150, 65, 660, 485, 20, true, true);
+
+        ctx.fillStyle = "#00f0ff";
+        ctx.font = "bold 32px 'Segoe UI', sans-serif";
+        ctx.fillText("SELECT TRACK", CANVAS_W / 2, 118);
+
+        for (let i = 0; i < LEVELS.length; i++) {
+          const lvl = LEVELS[i];
+          const col = i % 2;
+          const row = Math.floor(i / 2);
+          const cx = 200 + col * 290;
+          const cy = 155 + row * 145;
+          const isUnlocked = lvl.id <= this.unlockedLevel;
+          const isHovered = this.menuHover === `LVL_${lvl.id}`;
+
+          ctx.save();
+          if (isUnlocked && isHovered) {
+            ctx.shadowColor = "#00f0ff";
+            ctx.shadowBlur = 16;
+          }
+          ctx.fillStyle = isUnlocked ? "#23113d" : "rgba(17, 8, 30, 0.8)";
+          ctx.strokeStyle = isUnlocked ? (isHovered ? "#00f0ff" : "#ff2a85") : "rgba(255, 255, 255, 0.14)";
+          ctx.lineWidth = isUnlocked ? 2 : 1.5;
+          this.roundRect(ctx, cx, cy, 270, 125, 14, true, true);
+          ctx.shadowBlur = 0;
+
+          ctx.textAlign = "left";
+          ctx.fillStyle = isUnlocked ? "#ffe600" : "#6f5d8f";
+          ctx.font = "bold 12px 'Segoe UI', sans-serif";
+          ctx.fillText(`TRACK 0${lvl.id}`, cx + 18, cy + 28);
+
+          ctx.fillStyle = isUnlocked ? "#ffffff" : "#8b7aa8";
+          ctx.font = "bold 22px 'Segoe UI', sans-serif";
+          ctx.fillText(lvl.name, cx + 18, cy + 60);
+
+          if (isUnlocked) {
+            ctx.fillStyle = "#00f0ff";
+            ctx.font = "14px 'Segoe UI', sans-serif";
+            ctx.fillText(`${lvl.bpm} BPM  •  Target: ${lvl.target}`, cx + 18, cy + 94);
+          } else {
+            ctx.fillStyle = "#ff2a85";
+            ctx.font = "bold 14px 'Segoe UI', sans-serif";
+            ctx.fillText("🔒 LOCKED", cx + 18, cy + 94);
+          }
+          ctx.restore();
+        }
+
+        ctx.textAlign = "center";
+        this.drawMenuButton(ctx, 380, 475, 200, 52, "BACK", "#ff2a85", "#ffffff", this.menuHover === "BACK", true);
       } else if (this.state === "HOW_TO_PLAY") {
         ctx.fillStyle = "rgba(27, 12, 46, 0.96)";
         ctx.strokeStyle = "rgba(255, 42, 133, 0.45)";
