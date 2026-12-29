@@ -51,6 +51,7 @@
     constructor() {
       this.ctx = null;
       this.enabled = true;
+      this.noiseBuffer = null;
     }
 
     init() {
@@ -61,8 +62,23 @@
         }
       }
       if (this.ctx && this.ctx.state === "suspended") {
-        this.ctx.resume();
+        this.ctx.resume().catch(() => {});
       }
+      return this.ctx;
+    }
+
+    getNoiseBuffer() {
+      if (!this.ctx) return null;
+      if (!this.noiseBuffer) {
+        const bufferSize = this.ctx.sampleRate * 0.25;
+        const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+          data[i] = Math.random() * 2 - 1;
+        }
+        this.noiseBuffer = buffer;
+      }
+      return this.noiseBuffer;
     }
 
     toggle() {
@@ -72,12 +88,12 @@
 
     playTone(freq, type = "sine", duration = 0.12, gainVal = 0.12) {
       if (!this.enabled) return;
-      this.init();
-      if (!this.ctx) return;
+      const ctx = this.init();
+      if (!ctx) return;
 
-      const now = this.ctx.currentTime;
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
 
       osc.type = type;
       osc.frequency.setValueAtTime(freq, now);
@@ -86,7 +102,7 @@
       gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
 
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(ctx.destination);
 
       osc.start(now);
       osc.stop(now + duration);
@@ -94,12 +110,76 @@
 
     playInstrument(key) {
       if (!this.enabled || !key) return;
-      switch (key) {
-        case "KICK":  this.playTone(95, "sine", 0.16, 0.18); break;
-        case "SNARE": this.playTone(220, "triangle", 0.12, 0.12); break;
-        case "HAT":   this.playTone(880, "square", 0.05, 0.05); break;
-        case "BASS":  this.playTone(130.81, "sawtooth", 0.2, 0.1); break;
-        case "LEAD":  this.playTone(523.25, "triangle", 0.18, 0.11); break;
+      const ctx = this.init();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+
+      if (key === "KICK") {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(140, now);
+        osc.frequency.exponentialRampToValueAtTime(42, now + 0.14);
+        gain.gain.setValueAtTime(0.32, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.18);
+      } else if (key === "SNARE") {
+        const buf = this.getNoiseBuffer();
+        if (buf) {
+          const noise = ctx.createBufferSource();
+          noise.buffer = buf;
+          const filter = ctx.createBiquadFilter();
+          filter.type = "highpass";
+          filter.frequency.setValueAtTime(1200, now);
+          const nGain = ctx.createGain();
+          nGain.gain.setValueAtTime(0.18, now);
+          nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+          noise.connect(filter);
+          filter.connect(nGain);
+          nGain.connect(ctx.destination);
+          noise.start(now);
+          noise.stop(now + 0.12);
+        }
+        this.playTone(190, "triangle", 0.09, 0.14);
+      } else if (key === "HAT") {
+        const buf = this.getNoiseBuffer();
+        if (buf) {
+          const noise = ctx.createBufferSource();
+          noise.buffer = buf;
+          const filter = ctx.createBiquadFilter();
+          filter.type = "highpass";
+          filter.frequency.setValueAtTime(7000, now);
+          const gain = ctx.createGain();
+          gain.gain.setValueAtTime(0.12, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+          noise.connect(filter);
+          filter.connect(gain);
+          gain.connect(ctx.destination);
+          noise.start(now);
+          noise.stop(now + 0.05);
+        }
+      } else if (key === "BASS") {
+        const osc = ctx.createOscillator();
+        const filter = ctx.createBiquadFilter();
+        const gain = ctx.createGain();
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(98, now);
+        filter.type = "lowpass";
+        filter.frequency.setValueAtTime(420, now);
+        filter.frequency.exponentialRampToValueAtTime(120, now + 0.22);
+        gain.gain.setValueAtTime(0.16, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+        osc.connect(filter);
+        filter.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.24);
+      } else if (key === "LEAD") {
+        this.playTone(523.25, "triangle", 0.18, 0.12);
+        this.playTone(526.0, "sine", 0.18, 0.07);
       }
     }
 
@@ -108,12 +188,30 @@
       instruments.forEach((inst) => this.playInstrument(inst));
     }
 
+    playPlace() {
+      this.playTone(440, "sine", 0.06, 0.09);
+    }
+
     playSwap() {
       this.playTone(320, "triangle", 0.08, 0.08);
     }
 
+    playSuccess() {
+      this.playTone(523.25, "triangle", 0.1, 0.1);
+      setTimeout(() => this.playTone(659.25, "triangle", 0.14, 0.11), 60);
+    }
+
     playInvalid() {
       this.playTone(140, "sawtooth", 0.15, 0.08);
+    }
+
+    playLocked() {
+      this.playTone(110, "square", 0.07, 0.08);
+      setTimeout(() => this.playTone(95, "square", 0.09, 0.08), 55);
+    }
+
+    playObstacle() {
+      this.playTone(165, "sawtooth", 0.12, 0.09);
     }
 
     playMatch(combo = 1) {
@@ -341,7 +439,7 @@
       const tile = this.grid[cell.r]?.[cell.c];
       if (!tile) return;
       tile.lockedShake = 1;
-      this.audio.playInvalid();
+      this.audio.playLocked();
       this.floatingTexts.push(
         new FloatingText(tile.x + TILE_SIZE / 2, tile.y + 10, "LOCKED", "#ff2a85")
       );
@@ -544,6 +642,12 @@
     // Input Handling (Mouse, Touch, Keyboard)
     // --------------------------------------------------------------------------
     bindEvents() {
+      const unlockAudio = () => {
+        this.audio.init();
+      };
+      window.addEventListener("pointerdown", unlockAudio, { once: true });
+      window.addEventListener("keydown", unlockAudio, { once: true });
+
       const getCanvasCoords = (clientX, clientY) => {
         const rect = this.canvas.getBoundingClientRect();
         const scaleX = CANVAS_W / rect.width;
@@ -707,7 +811,7 @@
             const type = this.trayTiles[this.selectedTrayIndex];
             this.grid[cell.r][cell.c] = this.createTile(cell.r, cell.c, type);
             this.selectedTrayIndex = null;
-            this.audio.playSwap();
+            this.audio.playPlace();
             return;
           }
           // Clicking a non-empty slot cancels tray selection
