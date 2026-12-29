@@ -192,7 +192,9 @@
       this.selected = null; // { r, c }
       this.cursor = { r: 3, c: 3 };
       this.isBusy = false;
-      this.state = "START"; // START | PLAYING | LEVEL_COMPLETE | GAME_OVER
+      this.state = "START"; // START | HOW_TO_PLAY | PLAYING | LEVEL_COMPLETE | GAME_OVER
+      this.menuHover = null; // "PLAY" | "HOW_TO_PLAY" | "BACK" | null
+      this.menuAlpha = 1;
 
       this.vinylAngle = 0;
       this.eqBars = new Array(16).fill(0.2);
@@ -477,10 +479,46 @@
         return null;
       };
 
+      const getButtonAt = (x, y) => {
+        if (this.state === "START") {
+          // Play button
+          if (x >= 360 && x <= 600 && y >= 315 && y <= 371) return "PLAY";
+          // How to Play button
+          if (x >= 360 && x <= 600 && y >= 390 && y <= 442) return "HOW_TO_PLAY";
+        } else if (this.state === "HOW_TO_PLAY") {
+          // Back button
+          if (x >= 380 && x <= 580 && y >= 470 && y <= 522) return "BACK";
+        }
+        return null;
+      };
+
       this.canvas.addEventListener("pointerdown", (e) => {
         const { x, y } = getCanvasCoords(e.clientX, e.clientY);
 
-        if (this.state === "START" || this.state === "GAME_OVER") {
+        if (this.state === "START") {
+          const btn = getButtonAt(x, y);
+          if (btn === "PLAY") {
+            this.audio.playSwap();
+            this.startNewGame();
+          } else if (btn === "HOW_TO_PLAY") {
+            this.audio.playSwap();
+            this.menuAlpha = 0;
+            this.state = "HOW_TO_PLAY";
+          }
+          return;
+        }
+
+        if (this.state === "HOW_TO_PLAY") {
+          const btn = getButtonAt(x, y);
+          if (btn === "BACK") {
+            this.audio.playSwap();
+            this.menuAlpha = 0;
+            this.state = "START";
+          }
+          return;
+        }
+
+        if (this.state === "GAME_OVER") {
           this.startNewGame();
           return;
         }
@@ -505,8 +543,16 @@
       });
 
       this.canvas.addEventListener("pointermove", (e) => {
-        if (!this.dragStart || this.isBusy || this.state !== "PLAYING") return;
         const { x, y } = getCanvasCoords(e.clientX, e.clientY);
+
+        if (this.state === "START" || this.state === "HOW_TO_PLAY") {
+          this.menuHover = getButtonAt(x, y);
+          this.canvas.style.cursor = this.menuHover ? "pointer" : "default";
+          return;
+        }
+        this.canvas.style.cursor = "pointer";
+
+        if (!this.dragStart || this.isBusy || this.state !== "PLAYING") return;
         const dx = x - this.dragStart.x;
         const dy = y - this.dragStart.y;
         const threshold = TILE_SIZE * 0.45;
@@ -582,6 +628,11 @@
     }
 
     update(dt) {
+      // Smooth menu fade-in
+      if (this.menuAlpha < 1) {
+        this.menuAlpha = Math.min(1, this.menuAlpha + dt * 4.5);
+      }
+
       // Spin turntable proportionally to BPM
       const rps = this.bpm / 120;
       this.vinylAngle += rps * Math.PI * 2 * dt;
@@ -802,22 +853,75 @@
 
     renderOverlay(ctx) {
       ctx.save();
-      ctx.fillStyle = "rgba(7, 9, 18, 0.82)";
+      ctx.fillStyle = "rgba(13, 5, 24, 0.86)";
       ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      ctx.globalAlpha = this.menuAlpha;
 
       ctx.textAlign = "center";
       if (this.state === "START") {
-        ctx.fillStyle = "#00f0ff";
-        ctx.font = "bold 42px 'Segoe UI', sans-serif";
-        ctx.fillText("DJ PUZZLE", CANVAS_W / 2, 230);
+        // Card container
+        ctx.fillStyle = "rgba(27, 12, 46, 0.94)";
+        ctx.strokeStyle = "rgba(0, 240, 255, 0.35)";
+        ctx.lineWidth = 2;
+        this.roundRect(ctx, 210, 110, 540, 380, 20, true, true);
 
-        ctx.fillStyle = "#f3f6ff";
-        ctx.font = "18px 'Segoe UI', sans-serif";
-        ctx.fillText("Match 3 or more Beat Tiles to drop the bass & hit your target!", CANVAS_W / 2, 278);
-
+        // Live badge
         ctx.fillStyle = "#ff2a85";
-        ctx.font = "bold 20px 'Segoe UI', sans-serif";
-        ctx.fillText("Click anywhere or press ENTER to Start Mixing", CANVAS_W / 2, 340);
+        this.roundRect(ctx, 435, 138, 90, 24, 12, true, false);
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "bold 11px 'Segoe UI', sans-serif";
+        ctx.fillText("LIVE MIX", CANVAS_W / 2, 154);
+
+        // Title
+        ctx.shadowColor = "rgba(0, 240, 255, 0.65)";
+        ctx.shadowBlur = 18;
+        ctx.fillStyle = "#00f0ff";
+        ctx.font = "900 52px 'Segoe UI', sans-serif";
+        ctx.fillText("DJ PUZZLE", CANVAS_W / 2, 215);
+        ctx.shadowBlur = 0;
+
+        // Short description
+        ctx.fillStyle = "#d9ccf2";
+        ctx.font = "17px 'Segoe UI', sans-serif";
+        ctx.fillText("Match beat tiles, drop the bass, and keep the crowd moving.", CANVAS_W / 2, 260);
+
+        // Play Button
+        this.drawMenuButton(ctx, 360, 315, 240, 56, "PLAY", "#00f0ff", "#11071f", this.menuHover === "PLAY");
+
+        // How to Play Button
+        this.drawMenuButton(ctx, 360, 390, 240, 52, "HOW TO PLAY", "#ff2a85", "#ffffff", this.menuHover === "HOW_TO_PLAY", true);
+      } else if (this.state === "HOW_TO_PLAY") {
+        ctx.fillStyle = "rgba(27, 12, 46, 0.96)";
+        ctx.strokeStyle = "rgba(255, 42, 133, 0.45)";
+        ctx.lineWidth = 2;
+        this.roundRect(ctx, 160, 75, 640, 470, 20, true, true);
+
+        ctx.fillStyle = "#ffe600";
+        ctx.font = "bold 32px 'Segoe UI', sans-serif";
+        ctx.fillText("HOW TO PLAY", CANVAS_W / 2, 130);
+
+        ctx.textAlign = "left";
+        const instructions = [
+          { title: "1. MATCH BEAT TILES", desc: "Swap adjacent tiles to align 3 or more matching beats." },
+          { title: "2. TRIGGER COMBOS", desc: "Chain drops to multiply your score and boost the EQ." },
+          { title: "3. HIT THE TARGET", desc: "Reach the target score before you run out of moves." },
+          { title: "4. CONTROLS", desc: "Mouse/Touch: Click or drag tiles.  Keyboard: Arrows + Space/Enter." }
+        ];
+
+        let y = 185;
+        for (const item of instructions) {
+          ctx.fillStyle = "#00f0ff";
+          ctx.font = "bold 15px 'Segoe UI', sans-serif";
+          ctx.fillText(item.title, 210, y);
+
+          ctx.fillStyle = "#d9ccf2";
+          ctx.font = "15px 'Segoe UI', sans-serif";
+          ctx.fillText(item.desc, 210, y + 22);
+          y += 66;
+        }
+
+        ctx.textAlign = "center";
+        this.drawMenuButton(ctx, 380, 470, 200, 52, "BACK", "#00f0ff", "#11071f", this.menuHover === "BACK");
       } else if (this.state === "LEVEL_COMPLETE") {
         ctx.fillStyle = "#38ef7d";
         ctx.font = "bold 38px 'Segoe UI', sans-serif";
@@ -843,6 +947,26 @@
         ctx.font = "bold 20px 'Segoe UI', sans-serif";
         ctx.fillText("Click or press ENTER to Play Again", CANVAS_W / 2, 345);
       }
+      ctx.restore();
+    }
+
+    drawMenuButton(ctx, x, y, w, h, label, accentColor, textColor, isHovered, outlineOnly = false) {
+      ctx.save();
+      if (isHovered) {
+        ctx.shadowColor = accentColor;
+        ctx.shadowBlur = 18;
+      }
+      ctx.fillStyle = outlineOnly ? (isHovered ? accentColor : "rgba(255, 42, 133, 0.14)") : accentColor;
+      ctx.strokeStyle = accentColor;
+      ctx.lineWidth = 2;
+      this.roundRect(ctx, x, y, w, h, 12, true, true);
+
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = outlineOnly && !isHovered ? "#ffffff" : textColor;
+      ctx.font = "bold 18px 'Segoe UI', sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(label, x + w / 2, y + h / 2 + 1);
       ctx.restore();
     }
 
