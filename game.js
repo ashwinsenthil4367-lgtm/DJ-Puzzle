@@ -40,6 +40,16 @@
     return INSTRUMENTS[step] ? [step] : [];
   }
 
+  /**
+   * Compares two musical steps regardless of instrument order.
+   */
+  function stepsMatch(stepA, stepB) {
+    const a = Array.from(new Set(parseStepInstruments(stepA))).sort();
+    const b = Array.from(new Set(parseStepInstruments(stepB))).sort();
+    if (a.length !== b.length) return false;
+    return a.every((val, idx) => val === b[idx]);
+  }
+
   const INITIAL_MOVES = 25;
   const BASE_TARGET_SCORE = 1200;
   const LEVELS = window.DJ_LEVELS || [];
@@ -632,6 +642,32 @@
           spawnOffset++;
         }
       }
+    }
+
+    evaluateRhythm() {
+      const cfg = this.currentLevel || LEVELS[0];
+      const rhythm = cfg.targetRhythm || [];
+      let matchedSteps = 0;
+      let totalSteps = 0;
+      const trackResults = [];
+
+      for (let t = 0; t < rhythm.length; t++) {
+        const targetRow = rhythm[t] || [];
+        const rowResults = [];
+        for (let s = 0; s < targetRow.length; s++) {
+          totalSteps++;
+          const targetVal = targetRow[s];
+          const targetStep = targetVal ? (cfg.tracks?.[t] || "KICK") : "";
+          const tile = this.grid[t]?.[s];
+          const playerStep = tile ? (tile.steps?.[0] || TILE_TYPES[tile.type]?.key || "") : "";
+          const isMatch = stepsMatch(playerStep, targetStep);
+          if (isMatch) matchedSteps++;
+          rowResults.push(isMatch);
+        }
+        trackResults.push(rowResults);
+      }
+
+      return { matchedSteps, totalSteps, trackResults };
     }
 
     wait(ms) {
@@ -1365,6 +1401,7 @@
       const cfg = this.currentLevel || LEVELS[0];
       const tracks = cfg.tracks || ["KICK", "SNARE", "HAT", "SYNTH"];
       const rhythm = cfg.targetRhythm || [];
+      const evalResult = this.evaluateRhythm();
       const panelH = 120;
 
       ctx.save();
@@ -1378,13 +1415,16 @@
       ctx.textAlign = "left";
       ctx.fillText(`TARGET RHYTHM — ${cfg.name.toUpperCase()}`, x + 14, y + 20);
 
-      const trackColors = ["#ff2a85", "#00f0ff", "#ffe600", "#38ef7d"];
+      ctx.fillStyle = evalResult.matchedSteps === evalResult.totalSteps ? "#38ef7d" : "#ffe600";
+      ctx.font = "bold 12px 'Segoe UI', sans-serif";
+      ctx.textAlign = "right";
+      ctx.fillText(`MATCHED: ${evalResult.matchedSteps} / ${evalResult.totalSteps} STEPS`, x + width - 14, y + 20);
+
       const rowStartY = y + 34;
       const rowH = 20;
 
       for (let t = 0; t < tracks.length; t++) {
         const rowY = rowStartY + t * rowH;
-        const color = trackColors[t % trackColors.length];
         const steps = rhythm[t] || [];
 
         ctx.fillStyle = "#b5a3d4";
@@ -1398,11 +1438,12 @@
 
         for (let s = 0; s < steps.length; s++) {
           const sx = slotStartX + s * (slotW + slotGap);
-          const active = Boolean(steps[s]);
+          const isMatch = evalResult.trackResults[t]?.[s];
+          const color = isMatch ? "#38ef7d" : "#ff2a85";
 
-          ctx.fillStyle = active ? color : "rgba(255, 255, 255, 0.08)";
-          ctx.strokeStyle = active ? color : "rgba(255, 255, 255, 0.16)";
-          ctx.lineWidth = 1;
+          ctx.fillStyle = isMatch ? "rgba(56, 239, 125, 0.28)" : "rgba(255, 42, 133, 0.22)";
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 1.4;
           this.roundRect(ctx, sx, rowY, slotW, 14, 4, true, true);
         }
       }
