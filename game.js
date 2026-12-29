@@ -246,19 +246,32 @@
     // --------------------------------------------------------------------------
     // Grid Initialization & Match-3 Logic
     // --------------------------------------------------------------------------
+    isSlotLocked(r, c) {
+      const locked = (this.currentLevel && this.currentLevel.lockedSlots) || [];
+      return locked.some((slot) => slot.r === r && slot.c === c);
+    }
+
     initGrid() {
       this.grid = [];
       for (let r = 0; r < GRID_ROWS; r++) {
         const row = [];
         for (let c = 0; c < GRID_COLS; c++) {
+          const locked = this.isSlotLocked(r, c);
           let type;
-          do {
-            type = Math.floor(Math.random() * TILE_TYPES.length);
-          } while (
-            (c >= 2 && row[c - 1].type === type && row[c - 2].type === type) ||
-            (r >= 2 && this.grid[r - 1][c].type === type && this.grid[r - 2][c].type === type)
-          );
-          row.push(this.createTile(r, c, type));
+          if (locked) {
+            type = (r + c) % TILE_TYPES.length;
+          } else {
+            do {
+              type = Math.floor(Math.random() * TILE_TYPES.length);
+            } while (
+              (c >= 2 && row[c - 1].type === type && row[c - 2].type === type) ||
+              (r >= 2 && this.grid[r - 1][c].type === type && this.grid[r - 2][c].type === type)
+            );
+          }
+          const tile = this.createTile(r, c, type);
+          tile.locked = locked;
+          tile.lockedShake = 0;
+          row.push(tile);
         }
         this.grid.push(row);
       }
@@ -321,8 +334,28 @@
       return Math.abs(a.r - b.r) + Math.abs(a.c - b.c) === 1;
     }
 
+    triggerLockedFeedback(cell) {
+      const tile = this.grid[cell.r]?.[cell.c];
+      if (!tile) return;
+      tile.lockedShake = 1;
+      this.audio.playInvalid();
+      this.floatingTexts.push(
+        new FloatingText(tile.x + TILE_SIZE / 2, tile.y + 10, "LOCKED", "#ff2a85")
+      );
+    }
+
     async attemptSwap(a, b) {
       if (this.isBusy || this.state !== "PLAYING") return;
+      if (this.grid[a.r]?.[a.c]?.locked) {
+        this.selected = null;
+        this.triggerLockedFeedback(a);
+        return;
+      }
+      if (this.grid[b.r]?.[b.c]?.locked) {
+        this.selected = null;
+        this.triggerLockedFeedback(b);
+        return;
+      }
       if (!this.isAdjacent(a, b)) {
         this.selected = b;
         return;
@@ -445,6 +478,7 @@
         let sumY = 0;
         for (const { r, c } of matches) {
           const tile = this.grid[r][c];
+          if (!tile || tile.locked) continue;
           const info = TILE_TYPES[tile.type];
           const cx = tile.x + TILE_SIZE / 2;
           const cy = tile.y + TILE_SIZE / 2;
@@ -612,6 +646,10 @@
         this.dragStart = { x, y, cell };
 
         if (!this.selected) {
+          if (this.grid[cell.r]?.[cell.c]?.locked) {
+            this.triggerLockedFeedback(cell);
+            return;
+          }
           this.selected = cell;
         } else if (this.selected.r === cell.r && this.selected.c === cell.c) {
           this.selected = null;
@@ -729,6 +767,9 @@
           if (!tile) continue;
           tile.x += (tile.targetX - tile.x) * 0.28;
           tile.y += (tile.targetY - tile.y) * 0.28;
+          if (tile.lockedShake > 0) {
+            tile.lockedShake = Math.max(0, tile.lockedShake - dt * 4);
+          }
         }
       }
 
@@ -894,37 +935,42 @@
           const isSelected = this.selected && this.selected.r === r && this.selected.c === c;
           const isHovered = this.hoverCell && this.hoverCell.r === r && this.hoverCell.c === c && this.state === "PLAYING";
           const isCursor = this.cursor.r === r && this.cursor.c === c && this.state === "PLAYING";
+          const shakeOffset = tile.lockedShake > 0 ? Math.sin(tile.lockedShake * Math.PI * 6) * 4 : 0;
+          const drawX = tile.x + shakeOffset;
+          const drawY = tile.y;
 
           ctx.save();
-          ctx.fillStyle = isHovered ? "#222b52" : "#171e3a";
-          ctx.strokeStyle = isSelected ? "#ffffff" : (isHovered ? "#00f0ff" : info.color);
+          ctx.fillStyle = tile.locked ? "#120c24" : (isHovered ? "#222b52" : "#171e3a");
+          ctx.strokeStyle = tile.lockedShake > 0
+            ? "#ff2a85"
+            : (tile.locked ? "#8b7aa8" : (isSelected ? "#ffffff" : (isHovered ? "#00f0ff" : info.color)));
           ctx.lineWidth = isSelected ? 3 : (isHovered ? 2.4 : 1.8);
           if (isSelected) {
             ctx.shadowColor = "#ffffff";
             ctx.shadowBlur = 16;
-          } else if (isHovered) {
+          } else if (isHovered && !tile.locked) {
             ctx.shadowColor = "#00f0ff";
             ctx.shadowBlur = 12;
           } else {
             ctx.shadowColor = info.glow;
-            ctx.shadowBlur = 6;
+            ctx.shadowBlur = tile.locked ? 2 : 6;
           }
 
-          this.roundRect(ctx, tile.x, tile.y, TILE_SIZE, TILE_SIZE, 10, true, true);
+          this.roundRect(ctx, drawX, drawY, TILE_SIZE, TILE_SIZE, 10, true, true);
 
           // Subtle divider between the two consecutive rhythm steps
           ctx.shadowBlur = 0;
           ctx.strokeStyle = "rgba(255, 255, 255, 0.12)";
           ctx.lineWidth = 1;
           ctx.beginPath();
-          ctx.moveTo(tile.x + TILE_SIZE / 2, tile.y + 8);
-          ctx.lineTo(tile.x + TILE_SIZE / 2, tile.y + TILE_SIZE - 8);
+          ctx.moveTo(drawX + TILE_SIZE / 2, drawY + 8);
+          ctx.lineTo(drawX + TILE_SIZE / 2, drawY + TILE_SIZE - 8);
           ctx.stroke();
 
           // Render two consecutive rhythm steps as colored circular symbols
           const steps = tile.steps || [info.key, ""];
-          const stepCenters = [tile.x + TILE_SIZE * 0.27, tile.x + TILE_SIZE * 0.73];
-          const centerY = tile.y + TILE_SIZE / 2;
+          const stepCenters = [drawX + TILE_SIZE * 0.27, drawX + TILE_SIZE * 0.73];
+          const centerY = drawY + TILE_SIZE / 2;
 
           for (let s = 0; s < 2; s++) {
             const instKeys = parseStepInstruments(steps[s]);
@@ -950,6 +996,15 @@
                 ctx.fillText(inst.symbol, stepCenters[s], centerY + offsetY + 0.5);
               });
             }
+          }
+
+          // Lock symbol badge for locked slots
+          if (tile.locked) {
+            ctx.fillStyle = "#ffe600";
+            ctx.font = "11px 'Segoe UI', sans-serif";
+            ctx.textAlign = "right";
+            ctx.textBaseline = "top";
+            ctx.fillText("🔒", drawX + TILE_SIZE - 4, drawY + 3);
           }
 
           // Keyboard cursor indicator
