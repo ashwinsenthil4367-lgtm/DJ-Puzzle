@@ -54,6 +54,7 @@
   const STARTING_SCORE = 500;
   const MAX_ATTEMPTS = 5;
   const BASE_TARGET_SCORE = 1200;
+  const STORAGE_KEY_UNLOCKED = "dj_puzzle_unlocked_level";
   const LEVELS = window.DJ_LEVELS || [];
 
   // ============================================================================
@@ -330,7 +331,8 @@
 
       this.score = STARTING_SCORE;
       this.level = 1;
-      this.unlockedLevel = 1;
+      const savedUnlocked = Number(localStorage.getItem(STORAGE_KEY_UNLOCKED) || "1");
+      this.unlockedLevel = Math.min(LEVELS.length || 4, Math.max(1, savedUnlocked));
       this.bpm = 110;
       this.movesLeft = INITIAL_MOVES;
       this.attemptsLeft = MAX_ATTEMPTS;
@@ -562,8 +564,9 @@
         this.score += this.lastBonus;
         if (this.level >= this.unlockedLevel && this.unlockedLevel < LEVELS.length) {
           this.unlockedLevel = this.level + 1;
+          localStorage.setItem(STORAGE_KEY_UNLOCKED, String(this.unlockedLevel));
         }
-        this.state = "LEVEL_COMPLETE";
+        this.state = this.level >= LEVELS.length ? "FINAL_COMPLETE" : "LEVEL_COMPLETE";
         this.audio.playLevelUp();
       } else if (this.movesLeft <= 0 || this.attemptsLeft <= 0) {
         this.state = "GAME_OVER";
@@ -790,6 +793,17 @@
           if (x >= 360 && x <= 600 && y >= 250 && y <= 300) return "RESUME";
           if (x >= 360 && x <= 600 && y >= 316 && y <= 366) return "RESTART";
           if (x >= 360 && x <= 600 && y >= 382 && y <= 432) return "MENU";
+        } else if (this.state === "LEVEL_COMPLETE") {
+          if (x >= 360 && x <= 600 && y >= 315 && y <= 365) return "NEXT_LEVEL";
+          if (x >= 360 && x <= 600 && y >= 380 && y <= 430) return "REPLAY";
+          if (x >= 360 && x <= 600 && y >= 445 && y <= 495) return "MENU";
+        } else if (this.state === "FINAL_COMPLETE") {
+          if (x >= 360 && x <= 600 && y >= 325 && y <= 375) return "REPLAY";
+          if (x >= 360 && x <= 600 && y >= 390 && y <= 440) return "LEVEL_SELECT";
+          if (x >= 360 && x <= 600 && y >= 455 && y <= 505) return "MENU";
+        } else if (this.state === "GAME_OVER") {
+          if (x >= 360 && x <= 600 && y >= 320 && y <= 370) return "RETRY";
+          if (x >= 360 && x <= 600 && y >= 388 && y <= 438) return "MENU";
         } else if (this.state === "HOW_TO_PLAY") {
           // Back button
           if (x >= 380 && x <= 580 && y >= 470 && y <= 522) return "BACK";
@@ -892,11 +906,46 @@
         }
 
         if (this.state === "GAME_OVER") {
-          this.startNewGame();
+          const btn = getButtonAt(x, y);
+          if (btn === "RETRY") {
+            this.audio.playSwap();
+            this.startLevel(this.level);
+          } else if (btn === "MENU") {
+            this.audio.playSwap();
+            this.menuAlpha = 0;
+            this.state = "START";
+          }
           return;
         }
         if (this.state === "LEVEL_COMPLETE") {
-          this.nextLevel();
+          const btn = getButtonAt(x, y);
+          if (btn === "NEXT_LEVEL") {
+            this.audio.playSwap();
+            this.nextLevel();
+          } else if (btn === "REPLAY") {
+            this.audio.playSwap();
+            this.startLevel(this.level);
+          } else if (btn === "MENU") {
+            this.audio.playSwap();
+            this.menuAlpha = 0;
+            this.state = "START";
+          }
+          return;
+        }
+        if (this.state === "FINAL_COMPLETE") {
+          const btn = getButtonAt(x, y);
+          if (btn === "REPLAY") {
+            this.audio.playSwap();
+            this.startLevel(this.level);
+          } else if (btn === "LEVEL_SELECT") {
+            this.audio.playSwap();
+            this.menuAlpha = 0;
+            this.state = "LEVEL_SELECT";
+          } else if (btn === "MENU") {
+            this.audio.playSwap();
+            this.menuAlpha = 0;
+            this.state = "START";
+          }
           return;
         }
 
@@ -970,7 +1019,15 @@
       this.canvas.addEventListener("pointermove", (e) => {
         const { x, y } = getCanvasCoords(e.clientX, e.clientY);
 
-        if (this.state === "START" || this.state === "LEVEL_SELECT" || this.state === "HOW_TO_PLAY" || this.state === "PAUSED") {
+        if (
+          this.state === "START" ||
+          this.state === "LEVEL_SELECT" ||
+          this.state === "HOW_TO_PLAY" ||
+          this.state === "PAUSED" ||
+          this.state === "LEVEL_COMPLETE" ||
+          this.state === "FINAL_COMPLETE" ||
+          this.state === "GAME_OVER"
+        ) {
           this.menuHover = getButtonAt(x, y);
           this.canvas.style.cursor = this.menuHover ? "pointer" : "default";
           return;
@@ -1792,29 +1849,63 @@
         this.drawMenuButton(ctx, 360, 316, 240, 50, "RESTART LEVEL", "#ffe600", "#11071f", this.menuHover === "RESTART");
         this.drawMenuButton(ctx, 360, 382, 240, 50, "MAIN MENU", "#ff2a85", "#ffffff", this.menuHover === "MENU", true);
       } else if (this.state === "LEVEL_COMPLETE") {
+        ctx.fillStyle = "rgba(27, 12, 46, 0.95)";
+        ctx.strokeStyle = "rgba(56, 239, 125, 0.5)";
+        ctx.lineWidth = 2;
+        this.roundRect(ctx, 250, 120, 460, 400, 18, true, true);
+
         ctx.fillStyle = "#38ef7d";
-        ctx.font = "bold 38px 'Segoe UI', sans-serif";
-        ctx.fillText(`TRACK ${this.level} COMPLETE!`, CANVAS_W / 2, 235);
+        ctx.font = "bold 34px 'Segoe UI', sans-serif";
+        ctx.fillText(`TRACK ${this.level} COMPLETE!`, CANVAS_W / 2, 185);
+
+        ctx.fillStyle = "#f3f6ff";
+        ctx.font = "18px 'Segoe UI', sans-serif";
+        ctx.fillText(`Score: ${this.score}  •  Bonus: +${this.lastBonus}`, CANVAS_W / 2, 235);
+
+        ctx.fillStyle = "#ffe600";
+        ctx.font = "bold 15px 'Segoe UI', sans-serif";
+        ctx.fillText("NEXT TRACK UNLOCKED!", CANVAS_W / 2, 275);
+
+        this.drawMenuButton(ctx, 360, 315, 240, 50, "NEXT LEVEL", "#38ef7d", "#11071f", this.menuHover === "NEXT_LEVEL");
+        this.drawMenuButton(ctx, 360, 380, 240, 50, "REPLAY", "#00f0ff", "#11071f", this.menuHover === "REPLAY");
+        this.drawMenuButton(ctx, 360, 445, 240, 50, "MAIN MENU", "#ff2a85", "#ffffff", this.menuHover === "MENU", true);
+      } else if (this.state === "FINAL_COMPLETE") {
+        ctx.fillStyle = "rgba(27, 12, 46, 0.96)";
+        ctx.strokeStyle = "rgba(255, 230, 0, 0.65)";
+        ctx.lineWidth = 2.5;
+        this.roundRect(ctx, 220, 105, 520, 430, 20, true, true);
+
+        ctx.fillStyle = "#ffe600";
+        ctx.font = "900 36px 'Segoe UI', sans-serif";
+        ctx.fillText("HEADLINER SET COMPLETE!", CANVAS_W / 2, 175);
+
+        ctx.fillStyle = "#00f0ff";
+        ctx.font = "bold 18px 'Segoe UI', sans-serif";
+        ctx.fillText("You mastered all 4 tracks!", CANVAS_W / 2, 220);
 
         ctx.fillStyle = "#f3f6ff";
         ctx.font = "20px 'Segoe UI', sans-serif";
-        ctx.fillText(`Score: ${this.score}  •  Bonus: +${this.lastBonus}`, CANVAS_W / 2, 285);
+        ctx.fillText(`Final Score: ${this.score}  •  Bonus: +${this.lastBonus}`, CANVAS_W / 2, 270);
 
-        ctx.fillStyle = "#00f0ff";
-        ctx.font = "bold 20px 'Segoe UI', sans-serif";
-        ctx.fillText("Click or press ENTER for Next Track", CANVAS_W / 2, 345);
+        this.drawMenuButton(ctx, 360, 325, 240, 50, "REPLAY", "#00f0ff", "#11071f", this.menuHover === "REPLAY");
+        this.drawMenuButton(ctx, 360, 390, 240, 50, "LEVEL SELECT", "#ffe600", "#11071f", this.menuHover === "LEVEL_SELECT");
+        this.drawMenuButton(ctx, 360, 455, 240, 50, "MAIN MENU", "#ff2a85", "#ffffff", this.menuHover === "MENU", true);
       } else if (this.state === "GAME_OVER") {
+        ctx.fillStyle = "rgba(27, 12, 46, 0.95)";
+        ctx.strokeStyle = "rgba(255, 42, 133, 0.55)";
+        ctx.lineWidth = 2;
+        this.roundRect(ctx, 250, 135, 460, 340, 18, true, true);
+
         ctx.fillStyle = "#ff2a85";
-        ctx.font = "bold 40px 'Segoe UI', sans-serif";
-        ctx.fillText("SET ENDED", CANVAS_W / 2, 235);
+        ctx.font = "bold 38px 'Segoe UI', sans-serif";
+        ctx.fillText("SET ENDED", CANVAS_W / 2, 205);
 
         ctx.fillStyle = "#f3f6ff";
-        ctx.font = "20px 'Segoe UI', sans-serif";
-        ctx.fillText(`Final Score: ${this.score}  •  Reached Track ${this.level}`, CANVAS_W / 2, 285);
+        ctx.font = "18px 'Segoe UI', sans-serif";
+        ctx.fillText(`Final Score: ${this.score}  •  Track ${this.level}`, CANVAS_W / 2, 260);
 
-        ctx.fillStyle = "#00f0ff";
-        ctx.font = "bold 20px 'Segoe UI', sans-serif";
-        ctx.fillText("Click or press ENTER to Play Again", CANVAS_W / 2, 345);
+        this.drawMenuButton(ctx, 360, 320, 240, 50, "RETRY LEVEL", "#00f0ff", "#11071f", this.menuHover === "RETRY");
+        this.drawMenuButton(ctx, 360, 388, 240, 50, "MAIN MENU", "#ff2a85", "#ffffff", this.menuHover === "MENU", true);
       }
       ctx.restore();
     }
