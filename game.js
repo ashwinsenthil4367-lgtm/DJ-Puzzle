@@ -238,6 +238,7 @@
       this.vinylAngle = 0;
       this.eqBars = new Array(16).fill(0.2);
       this.dragStart = null;
+      this.dragState = null;
 
       this.bindEvents();
       this.initGrid();
@@ -659,6 +660,16 @@
         if (trayIdx !== -1) {
           this.selected = null;
           this.selectedTrayIndex = this.selectedTrayIndex === trayIdx ? null : trayIdx;
+          this.dragState = {
+            source: "TRAY",
+            trayIndex: trayIdx,
+            type: this.trayTiles[trayIdx],
+            x,
+            y,
+            startX: x,
+            startY: y,
+            active: false
+          };
           this.audio.playSwap();
           return;
         }
@@ -685,7 +696,19 @@
         }
 
         this.cursor = { ...cell };
-        this.dragStart = { x, y, cell };
+        const clickedTile = this.grid[cell.r][cell.c];
+        if (clickedTile && !clickedTile.locked) {
+          this.dragState = {
+            source: "GRID",
+            cell,
+            type: clickedTile.type,
+            x,
+            y,
+            startX: x,
+            startY: y,
+            active: false
+          };
+        }
 
         if (!this.selected) {
           if (this.grid[cell.r]?.[cell.c]?.locked) {
@@ -711,27 +734,66 @@
         this.hoverCell = getCellAt(x, y);
         this.canvas.style.cursor = this.hoverCell ? "pointer" : "default";
 
-        if (!this.dragStart || this.isBusy || this.state !== "PLAYING") return;
-        const dx = x - this.dragStart.x;
-        const dy = y - this.dragStart.y;
-        const threshold = TILE_SIZE * 0.45;
-
-        if (Math.abs(dx) > threshold || Math.abs(dy) > threshold) {
-          const { r, c } = this.dragStart.cell;
-          let target = null;
-          if (Math.abs(dx) > Math.abs(dy)) {
-            target = { r, c: c + (dx > 0 ? 1 : -1) };
+        if (this.dragState && this.state === "PLAYING") {
+          this.dragState.x = x;
+          this.dragState.y = y;
+          if (!this.dragState.active) {
+            const dist = Math.hypot(x - this.dragState.startX, y - this.dragState.startY);
+            if (dist > 8) {
+              this.dragState.active = true;
+              this.canvas.style.cursor = "grabbing";
+            }
           } else {
-            target = { r: r + (dy > 0 ? 1 : -1), c };
+            this.canvas.style.cursor = "grabbing";
           }
-          this.dragStart = null;
-          if (target.r >= 0 && target.r < GRID_ROWS && target.c >= 0 && target.c < GRID_COLS) {
-            this.attemptSwap({ r, c }, target);
-          }
+          return;
         }
       });
 
-      window.addEventListener("pointerup", () => {
+      window.addEventListener("pointerup", (e) => {
+        if (this.dragState && this.dragState.active && this.state === "PLAYING") {
+          const { x, y } = getCanvasCoords(e.clientX, e.clientY);
+          const targetCell = getCellAt(x, y);
+
+          if (this.dragState.source === "TRAY") {
+            if (targetCell) {
+              const targetTile = this.grid[targetCell.r][targetCell.c];
+              if (targetTile && targetTile.locked) {
+                this.triggerLockedFeedback(targetCell);
+              } else {
+                this.grid[targetCell.r][targetCell.c] = this.createTile(targetCell.r, targetCell.c, this.dragState.type);
+                this.selectedTrayIndex = null;
+                this.audio.playSwap();
+              }
+            }
+          } else if (this.dragState.source === "GRID") {
+            const src = this.dragState.cell;
+            if (!targetCell) {
+              // Dragged outside the board -> remove placed tile
+              this.grid[src.r][src.c] = null;
+              this.selected = null;
+              this.audio.playSwap();
+            } else if (targetCell.r !== src.r || targetCell.c !== src.c) {
+              const targetTile = this.grid[targetCell.r][targetCell.c];
+              if (targetTile && targetTile.locked) {
+                this.triggerLockedFeedback(targetCell);
+              } else if (targetTile === null) {
+                // Move to empty slot
+                const moving = this.grid[src.r][src.c];
+                this.grid[src.r][src.c] = null;
+                this.grid[targetCell.r][targetCell.c] = moving;
+                const pos = this.getTilePixelPos(targetCell.r, targetCell.c);
+                moving.targetX = pos.x;
+                moving.targetY = pos.y;
+                this.audio.playSwap();
+              } else {
+                // Swap with another unlocked tile
+                this.attemptSwap(src, targetCell);
+              }
+            }
+          }
+        }
+        this.dragState = null;
         this.dragStart = null;
       });
 
@@ -1164,6 +1226,35 @@
     renderEffects(ctx) {
       this.particles.forEach((p) => p.draw(ctx));
       this.floatingTexts.forEach((ft) => ft.draw(ctx));
+
+      // Render dragged tile ghost following pointer
+      if (this.dragState && this.dragState.active && this.state === "PLAYING") {
+        const info = TILE_TYPES[this.dragState.type];
+        const gx = this.dragState.x - TILE_SIZE / 2;
+        const gy = this.dragState.y - TILE_SIZE / 2;
+
+        ctx.save();
+        ctx.globalAlpha = 0.88;
+        ctx.fillStyle = "#222b52";
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 2.5;
+        ctx.shadowColor = info.color;
+        ctx.shadowBlur = 16;
+        this.roundRect(ctx, gx, gy, TILE_SIZE, TILE_SIZE, 10, true, true);
+
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = info.color;
+        ctx.beginPath();
+        ctx.arc(this.dragState.x, this.dragState.y, 12, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#11071f";
+        ctx.font = "bold 12px 'Segoe UI', sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(info.symbol, this.dragState.x, this.dragState.y + 0.5);
+        ctx.restore();
+      }
     }
 
     renderOverlay(ctx) {
