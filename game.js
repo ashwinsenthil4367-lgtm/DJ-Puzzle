@@ -14,13 +14,31 @@
   const GRID_ORIGIN_X = 390;
   const GRID_ORIGIN_Y = 75;
 
+  const INSTRUMENTS = {
+    KICK:  { key: "KICK",  name: "Kick",  color: "#ff2a85", glow: "rgba(255, 42, 133, 0.55)", symbol: "◉" },
+    SNARE: { key: "SNARE", name: "Snare", color: "#00f0ff", glow: "rgba(0, 240, 255, 0.55)",  symbol: "✕" },
+    HAT:   { key: "HAT",   name: "Hat",   color: "#ffe600", glow: "rgba(255, 230, 0, 0.55)",  symbol: "▲" },
+    BASS:  { key: "BASS",  name: "Bass",  color: "#9d4edd", glow: "rgba(157, 78, 221, 0.55)", symbol: "◆" },
+    LEAD:  { key: "LEAD",  name: "Lead",  color: "#38ef7d", glow: "rgba(56, 239, 125, 0.55)", symbol: "★" }
+  };
+
   const TILE_TYPES = [
-    { id: 0, name: "BASS",  color: "#00f0ff", glow: "rgba(0, 240, 255, 0.55)",  symbol: "◉" },
-    { id: 1, name: "SYNTH", color: "#ff2a85", glow: "rgba(255, 42, 133, 0.55)", symbol: "▲" },
-    { id: 2, name: "DRUM",  color: "#ffb800", glow: "rgba(255, 184, 0, 0.55)",  symbol: "■" },
-    { id: 3, name: "VOCAL", color: "#9d4edd", glow: "rgba(157, 78, 221, 0.55)", symbol: "◆" },
-    { id: 4, name: "FX",    color: "#38ef7d", glow: "rgba(56, 239, 125, 0.55)", symbol: "★" }
+    { id: 0, ...INSTRUMENTS.KICK },
+    { id: 1, ...INSTRUMENTS.SNARE },
+    { id: 2, ...INSTRUMENTS.HAT },
+    { id: 3, ...INSTRUMENTS.BASS },
+    { id: 4, ...INSTRUMENTS.LEAD }
   ];
+
+  /**
+   * Normalizes a musical step into an array of instrument keys.
+   * Empty string ("") or null/undefined represents silence ([]).
+   */
+  function parseStepInstruments(step) {
+    if (!step || step === "") return [];
+    if (Array.isArray(step)) return step.filter((s) => s && INSTRUMENTS[s]);
+    return INSTRUMENTS[step] ? [step] : [];
+  }
 
   const INITIAL_MOVES = 25;
   const BASE_TARGET_SCORE = 1200;
@@ -72,6 +90,22 @@
 
       osc.start(now);
       osc.stop(now + duration);
+    }
+
+    playInstrument(key) {
+      if (!this.enabled || !key) return;
+      switch (key) {
+        case "KICK":  this.playTone(95, "sine", 0.16, 0.18); break;
+        case "SNARE": this.playTone(220, "triangle", 0.12, 0.12); break;
+        case "HAT":   this.playTone(880, "square", 0.05, 0.05); break;
+        case "BASS":  this.playTone(130.81, "sawtooth", 0.2, 0.1); break;
+        case "LEAD":  this.playTone(523.25, "triangle", 0.18, 0.11); break;
+      }
+    }
+
+    playStep(step) {
+      const instruments = parseStepInstruments(step);
+      instruments.forEach((inst) => this.playInstrument(inst));
     }
 
     playSwap() {
@@ -989,7 +1023,7 @@
 
         ctx.textAlign = "left";
         const leftCol = [
-          { title: "1. MUSICAL TILES", desc: "Color-coded beat loops (Bass, Synth, Drum, Vocal, FX)." },
+          { title: "1. MUSICAL TILES", desc: "5 instruments: Kick, Snare, Hat, Bass & Lead (empty = silence)." },
           { title: "2. TARGET RHYTHMS", desc: "Align 3+ matching tiles to drop beats & hit the target." },
           { title: "3. SLOT PLACEMENT", desc: "Click or drag adjacent tiles to swap them into place." },
           { title: "4. LOCKED SLOTS & OBSTACLES", desc: "Locked slots stay fixed—plan swaps around obstacles." }
