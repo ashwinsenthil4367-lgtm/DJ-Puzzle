@@ -1,0 +1,875 @@
+(() => {
+  "use strict";
+
+  // ============================================================================
+  // 1. CONFIGURATION & CONSTANTS
+  // ============================================================================
+  const CANVAS_W = 800;
+  const CANVAS_H = 600;
+
+  const GRID_ROWS = 7;
+  const GRID_COLS = 7;
+  const TILE_SIZE = 62;
+  const TILE_GAP = 6;
+  const GRID_ORIGIN_X = 305;
+  const GRID_ORIGIN_Y = 75;
+
+  const TILE_TYPES = [
+    { id: 0, name: "BASS",  color: "#00f0ff", glow: "rgba(0, 240, 255, 0.55)",  symbol: "◉" },
+    { id: 1, name: "SYNTH", color: "#ff2a85", glow: "rgba(255, 42, 133, 0.55)", symbol: "▲" },
+    { id: 2, name: "DRUM",  color: "#ffb800", glow: "rgba(255, 184, 0, 0.55)",  symbol: "■" },
+    { id: 3, name: "VOCAL", color: "#9d4edd", glow: "rgba(157, 78, 221, 0.55)", symbol: "◆" },
+    { id: 4, name: "FX",    color: "#38ef7d", glow: "rgba(56, 239, 125, 0.55)", symbol: "★" }
+  ];
+
+  const INITIAL_MOVES = 25;
+  const BASE_TARGET_SCORE = 1200;
+
+  // ============================================================================
+  // 2. PROCEDURAL WEB AUDIO ENGINE (No external assets required)
+  // ============================================================================
+  class AudioEngine {
+    constructor() {
+      this.ctx = null;
+      this.enabled = true;
+    }
+
+    init() {
+      if (!this.ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+          this.ctx = new AudioCtx();
+        }
+      }
+      if (this.ctx && this.ctx.state === "suspended") {
+        this.ctx.resume();
+      }
+    }
+
+    toggle() {
+      this.enabled = !this.enabled;
+      return this.enabled;
+    }
+
+    playTone(freq, type = "sine", duration = 0.12, gainVal = 0.12) {
+      if (!this.enabled) return;
+      this.init();
+      if (!this.ctx) return;
+
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+
+      gain.gain.setValueAtTime(gainVal, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+
+      osc.start(now);
+      osc.stop(now + duration);
+    }
+
+    playSwap() {
+      this.playTone(320, "triangle", 0.08, 0.08);
+    }
+
+    playInvalid() {
+      this.playTone(140, "sawtooth", 0.15, 0.08);
+    }
+
+    playMatch(combo = 1) {
+      const baseFreq = 261.63 * Math.pow(1.12246, Math.min(combo, 8));
+      this.playTone(baseFreq, "sine", 0.18, 0.14);
+      setTimeout(() => this.playTone(baseFreq * 1.5, "triangle", 0.16, 0.1), 45);
+    }
+
+    playLevelUp() {
+      const notes = [440, 554.37, 659.25, 880];
+      notes.forEach((n, idx) => {
+        setTimeout(() => this.playTone(n, "triangle", 0.2, 0.12), idx * 75);
+      });
+    }
+
+    playGameOver() {
+      const notes = [330, 293.66, 246.94, 196];
+      notes.forEach((n, idx) => {
+        setTimeout(() => this.playTone(n, "sawtooth", 0.22, 0.09), idx * 100);
+      });
+    }
+  }
+
+  // ============================================================================
+  // 3. PARTICLE & FLOATING TEXT EFFECTS
+  // ============================================================================
+  class Particle {
+    constructor(x, y, color) {
+      this.x = x;
+      this.y = y;
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 1.5 + Math.random() * 4.5;
+      this.vx = Math.cos(angle) * speed;
+      this.vy = Math.sin(angle) * speed;
+      this.radius = 2 + Math.random() * 3.5;
+      this.color = color;
+      this.alpha = 1;
+      this.decay = 0.02 + Math.random() * 0.02;
+    }
+
+    update() {
+      this.x += this.vx;
+      this.y += this.vy;
+      this.vy += 0.08;
+      this.alpha -= this.decay;
+    }
+
+    draw(ctx) {
+      if (this.alpha <= 0) return;
+      ctx.save();
+      ctx.globalAlpha = this.alpha;
+      ctx.fillStyle = this.color;
+      ctx.shadowColor = this.color;
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  class FloatingText {
+    constructor(x, y, text, color) {
+      this.x = x;
+      this.y = y;
+      this.text = text;
+      this.color = color;
+      this.alpha = 1;
+      this.vy = -1.2;
+    }
+
+    update() {
+      this.y += this.vy;
+      this.alpha -= 0.018;
+    }
+
+    draw(ctx) {
+      if (this.alpha <= 0) return;
+      ctx.save();
+      ctx.globalAlpha = this.alpha;
+      ctx.font = "bold 18px 'Segoe UI', sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = this.color;
+      ctx.shadowColor = "rgba(0,0,0,0.8)";
+      ctx.shadowBlur = 6;
+      ctx.fillText(this.text, this.x, this.y);
+      ctx.restore();
+    }
+  }
+
+  // ============================================================================
+  // 4. MAIN GAME CONTROLLER
+  // ============================================================================
+  class DJPuzzleGame {
+    constructor(canvas) {
+      this.canvas = canvas;
+      this.ctx = canvas.getContext("2d");
+      this.audio = new AudioEngine();
+
+      this.grid = [];
+      this.particles = [];
+      this.floatingTexts = [];
+
+      this.score = 0;
+      this.level = 1;
+      this.bpm = 110;
+      this.movesLeft = INITIAL_MOVES;
+      this.targetScore = BASE_TARGET_SCORE;
+      this.combo = 0;
+
+      this.selected = null; // { r, c }
+      this.cursor = { r: 3, c: 3 };
+      this.isBusy = false;
+      this.state = "START"; // START | PLAYING | LEVEL_COMPLETE | GAME_OVER
+
+      this.vinylAngle = 0;
+      this.eqBars = new Array(16).fill(0.2);
+      this.dragStart = null;
+
+      this.bindEvents();
+      this.initGrid();
+      this.lastTime = performance.now();
+      requestAnimationFrame((t) => this.loop(t));
+    }
+
+    // --------------------------------------------------------------------------
+    // Grid Initialization & Match-3 Logic
+    // --------------------------------------------------------------------------
+    initGrid() {
+      this.grid = [];
+      for (let r = 0; r < GRID_ROWS; r++) {
+        const row = [];
+        for (let c = 0; c < GRID_COLS; c++) {
+          let type;
+          do {
+            type = Math.floor(Math.random() * TILE_TYPES.length);
+          } while (
+            (c >= 2 && row[c - 1].type === type && row[c - 2].type === type) ||
+            (r >= 2 && this.grid[r - 1][c].type === type && this.grid[r - 2][c].type === type)
+          );
+          row.push(this.createTile(r, c, type));
+        }
+        this.grid.push(row);
+      }
+    }
+
+    createTile(r, c, type) {
+      const targetPos = this.getTilePixelPos(r, c);
+      return {
+        type,
+        x: targetPos.x,
+        y: targetPos.y,
+        targetX: targetPos.x,
+        targetY: targetPos.y,
+        scale: 1,
+        matched: false
+      };
+    }
+
+    getTilePixelPos(r, c) {
+      return {
+        x: GRID_ORIGIN_X + c * (TILE_SIZE + TILE_GAP),
+        y: GRID_ORIGIN_Y + r * (TILE_SIZE + TILE_GAP)
+      };
+    }
+
+    startNewGame() {
+      this.audio.init();
+      this.score = 0;
+      this.level = 1;
+      this.bpm = 110;
+      this.movesLeft = INITIAL_MOVES;
+      this.targetScore = BASE_TARGET_SCORE;
+      this.combo = 0;
+      this.selected = null;
+      this.isBusy = false;
+      this.state = "PLAYING";
+      this.initGrid();
+    }
+
+    nextLevel() {
+      this.level += 1;
+      this.bpm = Math.min(180, 110 + (this.level - 1) * 10);
+      this.movesLeft = INITIAL_MOVES;
+      this.targetScore = Math.floor(this.score + BASE_TARGET_SCORE * (1 + (this.level - 1) * 0.35));
+      this.combo = 0;
+      this.selected = null;
+      this.isBusy = false;
+      this.state = "PLAYING";
+      this.initGrid();
+    }
+
+    isAdjacent(a, b) {
+      return Math.abs(a.r - b.r) + Math.abs(a.c - b.c) === 1;
+    }
+
+    async attemptSwap(a, b) {
+      if (this.isBusy || this.state !== "PLAYING") return;
+      if (!this.isAdjacent(a, b)) {
+        this.selected = b;
+        return;
+      }
+
+      this.isBusy = true;
+      this.selected = null;
+      this.swapTilesInGrid(a, b);
+      this.audio.playSwap();
+
+      await this.wait(180);
+
+      const matches = this.findMatches();
+      if (matches.length === 0) {
+        // Revert swap
+        this.audio.playInvalid();
+        this.swapTilesInGrid(a, b);
+        await this.wait(180);
+        this.isBusy = false;
+        return;
+      }
+
+      this.movesLeft -= 1;
+      this.combo = 0;
+      await this.resolveMatches(matches);
+
+      // Check win / lose conditions
+      if (this.score >= this.targetScore) {
+        this.state = "LEVEL_COMPLETE";
+        this.audio.playLevelUp();
+      } else if (this.movesLeft <= 0) {
+        this.state = "GAME_OVER";
+        this.audio.playGameOver();
+      }
+
+      this.isBusy = false;
+    }
+
+    swapTilesInGrid(a, b) {
+      const tileA = this.grid[a.r][a.c];
+      const tileB = this.grid[b.r][b.c];
+
+      this.grid[a.r][a.c] = tileB;
+      this.grid[b.r][b.c] = tileA;
+
+      const posA = this.getTilePixelPos(a.r, a.c);
+      const posB = this.getTilePixelPos(b.r, b.c);
+
+      tileB.targetX = posA.x;
+      tileB.targetY = posA.y;
+      tileA.targetX = posB.x;
+      tileA.targetY = posB.y;
+    }
+
+    findMatches() {
+      const matchedSet = new Set();
+
+      // Horizontal
+      for (let r = 0; r < GRID_ROWS; r++) {
+        let count = 1;
+        for (let c = 1; c < GRID_COLS; c++) {
+          if (this.grid[r][c].type === this.grid[r][c - 1].type) {
+            count++;
+          } else {
+            if (count >= 3) {
+              for (let k = 0; k < count; k++) matchedSet.add(`${r},${c - 1 - k}`);
+            }
+            count = 1;
+          }
+        }
+        if (count >= 3) {
+          for (let k = 0; k < count; k++) matchedSet.add(`${r},${GRID_COLS - 1 - k}`);
+        }
+      }
+
+      // Vertical
+      for (let c = 0; c < GRID_COLS; c++) {
+        let count = 1;
+        for (let r = 1; r < GRID_ROWS; r++) {
+          if (this.grid[r][c].type === this.grid[r - 1][c].type) {
+            count++;
+          } else {
+            if (count >= 3) {
+              for (let k = 0; k < count; k++) matchedSet.add(`${r - 1 - k},${c}`);
+            }
+            count = 1;
+          }
+        }
+        if (count >= 3) {
+          for (let k = 0; k < count; k++) matchedSet.add(`${GRID_ROWS - 1 - k},${c}`);
+        }
+      }
+
+      return Array.from(matchedSet).map((key) => {
+        const [r, c] = key.split(",").map(Number);
+        return { r, c };
+      });
+    }
+
+    async resolveMatches(initialMatches) {
+      let matches = initialMatches;
+
+      while (matches.length > 0) {
+        this.combo += 1;
+        this.audio.playMatch(this.combo);
+
+        const points = matches.length * 40 * this.combo;
+        this.score += points;
+
+        // Boost EQ bars on beat drop
+        for (let i = 0; i < this.eqBars.length; i++) {
+          this.eqBars[i] = 0.6 + Math.random() * 0.4;
+        }
+
+        // Spawn particles & floating score
+        let sumX = 0;
+        let sumY = 0;
+        for (const { r, c } of matches) {
+          const tile = this.grid[r][c];
+          const info = TILE_TYPES[tile.type];
+          const cx = tile.x + TILE_SIZE / 2;
+          const cy = tile.y + TILE_SIZE / 2;
+          sumX += cx;
+          sumY += cy;
+
+          for (let p = 0; p < 8; p++) {
+            this.particles.push(new Particle(cx, cy, info.color));
+          }
+          this.grid[r][c] = null;
+        }
+
+        const avgX = sumX / matches.length;
+        const avgY = sumY / matches.length;
+        const label = this.combo > 1 ? `+${points} (${this.combo}x DROP!)` : `+${points}`;
+        this.floatingTexts.push(new FloatingText(avgX, avgY, label, "#00f0ff"));
+
+        await this.wait(160);
+        this.collapseAndRefill();
+        await this.wait(220);
+
+        matches = this.findMatches();
+      }
+    }
+
+    collapseAndRefill() {
+      for (let c = 0; c < GRID_COLS; c++) {
+        let writeRow = GRID_ROWS - 1;
+        for (let r = GRID_ROWS - 1; r >= 0; r--) {
+          if (this.grid[r][c] !== null) {
+            if (writeRow !== r) {
+              this.grid[writeRow][c] = this.grid[r][c];
+              this.grid[r][c] = null;
+              const pos = this.getTilePixelPos(writeRow, c);
+              this.grid[writeRow][c].targetX = pos.x;
+              this.grid[writeRow][c].targetY = pos.y;
+            }
+            writeRow--;
+          }
+        }
+
+        // Fill empty top slots
+        let spawnOffset = 1;
+        for (let r = writeRow; r >= 0; r--) {
+          const type = Math.floor(Math.random() * TILE_TYPES.length);
+          const tile = this.createTile(r, c, type);
+          const startPos = this.getTilePixelPos(-spawnOffset, c);
+          tile.y = startPos.y;
+          this.grid[r][c] = tile;
+          spawnOffset++;
+        }
+      }
+    }
+
+    wait(ms) {
+      return new Promise((resolve) => setTimeout(resolve, ms));
+    }
+
+    // --------------------------------------------------------------------------
+    // Input Handling (Mouse, Touch, Keyboard)
+    // --------------------------------------------------------------------------
+    bindEvents() {
+      const getCanvasCoords = (clientX, clientY) => {
+        const rect = this.canvas.getBoundingClientRect();
+        const scaleX = CANVAS_W / rect.width;
+        const scaleY = CANVAS_H / rect.height;
+        return {
+          x: (clientX - rect.left) * scaleX,
+          y: (clientY - rect.top) * scaleY
+        };
+      };
+
+      const getCellAt = (x, y) => {
+        const c = Math.floor((x - GRID_ORIGIN_X) / (TILE_SIZE + TILE_GAP));
+        const r = Math.floor((y - GRID_ORIGIN_Y) / (TILE_SIZE + TILE_GAP));
+        if (r >= 0 && r < GRID_ROWS && c >= 0 && c < GRID_COLS) {
+          return { r, c };
+        }
+        return null;
+      };
+
+      this.canvas.addEventListener("pointerdown", (e) => {
+        const { x, y } = getCanvasCoords(e.clientX, e.clientY);
+
+        if (this.state === "START" || this.state === "GAME_OVER") {
+          this.startNewGame();
+          return;
+        }
+        if (this.state === "LEVEL_COMPLETE") {
+          this.nextLevel();
+          return;
+        }
+
+        const cell = getCellAt(x, y);
+        if (!cell) return;
+
+        this.cursor = { ...cell };
+        this.dragStart = { x, y, cell };
+
+        if (!this.selected) {
+          this.selected = cell;
+        } else if (this.selected.r === cell.r && this.selected.c === cell.c) {
+          this.selected = null;
+        } else {
+          this.attemptSwap(this.selected, cell);
+        }
+      });
+
+      this.canvas.addEventListener("pointermove", (e) => {
+        if (!this.dragStart || this.isBusy || this.state !== "PLAYING") return;
+        const { x, y } = getCanvasCoords(e.clientX, e.clientY);
+        const dx = x - this.dragStart.x;
+        const dy = y - this.dragStart.y;
+        const threshold = TILE_SIZE * 0.45;
+
+        if (Math.abs(dx) > threshold || Math.abs(dy) > threshold) {
+          const { r, c } = this.dragStart.cell;
+          let target = null;
+          if (Math.abs(dx) > Math.abs(dy)) {
+            target = { r, c: c + (dx > 0 ? 1 : -1) };
+          } else {
+            target = { r: r + (dy > 0 ? 1 : -1), c };
+          }
+          this.dragStart = null;
+          if (target.r >= 0 && target.r < GRID_ROWS && target.c >= 0 && target.c < GRID_COLS) {
+            this.attemptSwap({ r, c }, target);
+          }
+        }
+      });
+
+      window.addEventListener("pointerup", () => {
+        this.dragStart = null;
+      });
+
+      window.addEventListener("keydown", (e) => {
+        if (this.state === "START" || this.state === "GAME_OVER") {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            this.startNewGame();
+          }
+          return;
+        }
+        if (this.state === "LEVEL_COMPLETE") {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            this.nextLevel();
+          }
+          return;
+        }
+
+        if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(e.key)) {
+          e.preventDefault();
+        }
+
+        if (e.key === "ArrowUp") this.cursor.r = Math.max(0, this.cursor.r - 1);
+        if (e.key === "ArrowDown") this.cursor.r = Math.min(GRID_ROWS - 1, this.cursor.r + 1);
+        if (e.key === "ArrowLeft") this.cursor.c = Math.max(0, this.cursor.c - 1);
+        if (e.key === "ArrowRight") this.cursor.c = Math.min(GRID_COLS - 1, this.cursor.c + 1);
+
+        if (e.key === " " || e.key === "Enter") {
+          const cell = { ...this.cursor };
+          if (!this.selected) {
+            this.selected = cell;
+          } else if (this.selected.r === cell.r && this.selected.c === cell.c) {
+            this.selected = null;
+          } else {
+            this.attemptSwap(this.selected, cell);
+          }
+        }
+      });
+    }
+
+    // --------------------------------------------------------------------------
+    // Update & Render Loop
+    // --------------------------------------------------------------------------
+    loop(now) {
+      const dt = Math.min(0.05, (now - this.lastTime) / 1000);
+      this.lastTime = now;
+
+      this.update(dt);
+      this.render();
+
+      requestAnimationFrame((t) => this.loop(t));
+    }
+
+    update(dt) {
+      // Spin turntable proportionally to BPM
+      const rps = this.bpm / 120;
+      this.vinylAngle += rps * Math.PI * 2 * dt;
+
+      // Decay EQ bars smoothly
+      for (let i = 0; i < this.eqBars.length; i++) {
+        const target = 0.15 + 0.15 * Math.sin(performance.now() * 0.006 + i * 0.7);
+        this.eqBars[i] += (target - this.eqBars[i]) * 0.08;
+      }
+
+      // Smoothly interpolate tile positions
+      for (let r = 0; r < GRID_ROWS; r++) {
+        for (let c = 0; c < GRID_COLS; c++) {
+          const tile = this.grid[r][c];
+          if (!tile) continue;
+          tile.x += (tile.targetX - tile.x) * 0.28;
+          tile.y += (tile.targetY - tile.y) * 0.28;
+        }
+      }
+
+      // Update particles & floating text
+      this.particles.forEach((p) => p.update());
+      this.particles = this.particles.filter((p) => p.alpha > 0);
+
+      this.floatingTexts.forEach((ft) => ft.update());
+      this.floatingTexts = this.floatingTexts.filter((ft) => ft.alpha > 0);
+    }
+
+    render() {
+      const ctx = this.ctx;
+      ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
+
+      // Background
+      const bgGrad = ctx.createLinearGradient(0, 0, CANVAS_W, CANVAS_H);
+      bgGrad.addColorStop(0, "#0b0f1e");
+      bgGrad.addColorStop(1, "#070912");
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+      this.renderLeftDeck(ctx);
+      this.renderGrid(ctx);
+      this.renderEffects(ctx);
+
+      if (this.state !== "PLAYING") {
+        this.renderOverlay(ctx);
+      }
+    }
+
+    renderLeftDeck(ctx) {
+      const panelX = 24;
+      const panelY = 28;
+      const panelW = 250;
+      const panelH = 544;
+
+      // Deck Panel
+      ctx.fillStyle = "#11162b";
+      ctx.strokeStyle = "rgba(0, 240, 255, 0.22)";
+      ctx.lineWidth = 1.5;
+      this.roundRect(ctx, panelX, panelY, panelW, panelH, 14, true, true);
+
+      // Turntable Vinyl
+      const cx = panelX + panelW / 2;
+      const cy = 150;
+      const radius = 84;
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(this.vinylAngle);
+
+      // Outer vinyl disc
+      ctx.fillStyle = "#090b12";
+      ctx.strokeStyle = "#2b355c";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Grooves
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.06)";
+      ctx.lineWidth = 1;
+      for (let r = 34; r < radius - 6; r += 10) {
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Center label
+      ctx.fillStyle = "#ff2a85";
+      ctx.beginPath();
+      ctx.arc(0, 0, 26, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Marker line to show rotation
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(0, -10);
+      ctx.lineTo(0, -24);
+      ctx.stroke();
+
+      // Spindle
+      ctx.fillStyle = "#e6ecff";
+      ctx.beginPath();
+      ctx.arc(0, 0, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Stats
+      ctx.textAlign = "left";
+      this.drawStatBox(ctx, panelX + 18, 260, panelW - 36, 56, "SCORE", `${this.score}`, "#00f0ff");
+      this.drawStatBox(ctx, panelX + 18, 328, panelW - 36, 56, "TARGET", `${this.targetScore}`, "#ffb800");
+      this.drawStatBox(ctx, panelX + 18, 396, 102, 56, "MOVES", `${this.movesLeft}`, this.movesLeft <= 5 ? "#ff2a85" : "#38ef7d");
+      this.drawStatBox(ctx, panelX + 130, 396, 102, 56, "TRACK", `LVL ${this.level}`, "#9d4edd");
+
+      // Equalizer Visualizer
+      const eqX = panelX + 20;
+      const eqY = 542;
+      const barW = 10;
+      const barGap = 3.5;
+      for (let i = 0; i < this.eqBars.length; i++) {
+        const h = this.eqBars[i] * 62;
+        ctx.fillStyle = i % 2 === 0 ? "#00f0ff" : "#ff2a85";
+        ctx.fillRect(eqX + i * (barW + barGap), eqY - h, barW, h);
+      }
+
+      ctx.fillStyle = "#93a0c2";
+      ctx.font = "bold 11px 'Segoe UI', sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(`${this.bpm} BPM • LIVE MIX`, cx, 560);
+    }
+
+    drawStatBox(ctx, x, y, w, h, label, value, color) {
+      ctx.fillStyle = "#0a0e1d";
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
+      ctx.lineWidth = 1;
+      this.roundRect(ctx, x, y, w, h, 8, true, true);
+
+      ctx.fillStyle = "#93a0c2";
+      ctx.font = "bold 10px 'Segoe UI', sans-serif";
+      ctx.fillText(label, x + 12, y + 18);
+
+      ctx.fillStyle = color;
+      ctx.font = "bold 20px 'Segoe UI', sans-serif";
+      ctx.fillText(value, x + 12, y + 44);
+    }
+
+    renderGrid(ctx) {
+      const boardW = GRID_COLS * (TILE_SIZE + TILE_GAP) - TILE_GAP + 24;
+      const boardH = GRID_ROWS * (TILE_SIZE + TILE_GAP) - TILE_GAP + 24;
+
+      // Board container
+      ctx.fillStyle = "#11162b";
+      ctx.strokeStyle = "rgba(255, 42, 133, 0.25)";
+      ctx.lineWidth = 1.5;
+      this.roundRect(ctx, GRID_ORIGIN_X - 12, GRID_ORIGIN_Y - 12, boardW, boardH, 14, true, true);
+
+      // Header above grid
+      ctx.fillStyle = "#f3f6ff";
+      ctx.font = "bold 15px 'Segoe UI', sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText("BEAT MIXER GRID — MATCH 3+ TO DROP", GRID_ORIGIN_X, 46);
+
+      // Draw tiles
+      for (let r = 0; r < GRID_ROWS; r++) {
+        for (let c = 0; c < GRID_COLS; c++) {
+          const tile = this.grid[r][c];
+          if (!tile) continue;
+
+          const info = TILE_TYPES[tile.type];
+          const isSelected = this.selected && this.selected.r === r && this.selected.c === c;
+          const isCursor = this.cursor.r === r && this.cursor.c === c && this.state === "PLAYING";
+
+          ctx.save();
+          ctx.fillStyle = "#171e3a";
+          ctx.strokeStyle = isSelected ? "#ffffff" : info.color;
+          ctx.lineWidth = isSelected ? 3 : 1.8;
+          if (isSelected) {
+            ctx.shadowColor = "#ffffff";
+            ctx.shadowBlur = 14;
+          } else {
+            ctx.shadowColor = info.glow;
+            ctx.shadowBlur = 6;
+          }
+
+          this.roundRect(ctx, tile.x, tile.y, TILE_SIZE, TILE_SIZE, 10, true, true);
+
+          // Inner symbol
+          ctx.shadowBlur = 0;
+          ctx.fillStyle = info.color;
+          ctx.font = "bold 24px 'Segoe UI', sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(info.symbol, tile.x + TILE_SIZE / 2, tile.y + TILE_SIZE / 2 + 1);
+
+          // Keyboard cursor indicator
+          if (isCursor && !isSelected) {
+            ctx.strokeStyle = "rgba(255, 255, 255, 0.45)";
+            ctx.lineWidth = 1.5;
+            this.roundRect(ctx, tile.x + 3, tile.y + 3, TILE_SIZE - 6, TILE_SIZE - 6, 8, false, true);
+          }
+
+          ctx.restore();
+        }
+      }
+    }
+
+    renderEffects(ctx) {
+      this.particles.forEach((p) => p.draw(ctx));
+      this.floatingTexts.forEach((ft) => ft.draw(ctx));
+    }
+
+    renderOverlay(ctx) {
+      ctx.save();
+      ctx.fillStyle = "rgba(7, 9, 18, 0.82)";
+      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+      ctx.textAlign = "center";
+      if (this.state === "START") {
+        ctx.fillStyle = "#00f0ff";
+        ctx.font = "bold 42px 'Segoe UI', sans-serif";
+        ctx.fillText("DJ PUZZLE", CANVAS_W / 2, 230);
+
+        ctx.fillStyle = "#f3f6ff";
+        ctx.font = "18px 'Segoe UI', sans-serif";
+        ctx.fillText("Match 3 or more Beat Tiles to drop the bass & hit your target!", CANVAS_W / 2, 278);
+
+        ctx.fillStyle = "#ff2a85";
+        ctx.font = "bold 20px 'Segoe UI', sans-serif";
+        ctx.fillText("Click anywhere or press ENTER to Start Mixing", CANVAS_W / 2, 340);
+      } else if (this.state === "LEVEL_COMPLETE") {
+        ctx.fillStyle = "#38ef7d";
+        ctx.font = "bold 38px 'Segoe UI', sans-serif";
+        ctx.fillText(`TRACK ${this.level} COMPLETE!`, CANVAS_W / 2, 235);
+
+        ctx.fillStyle = "#f3f6ff";
+        ctx.font = "20px 'Segoe UI', sans-serif";
+        ctx.fillText(`Score: ${this.score}  •  Next BPM: ${Math.min(180, this.bpm + 10)}`, CANVAS_W / 2, 285);
+
+        ctx.fillStyle = "#00f0ff";
+        ctx.font = "bold 20px 'Segoe UI', sans-serif";
+        ctx.fillText("Click or press ENTER for Next Track", CANVAS_W / 2, 345);
+      } else if (this.state === "GAME_OVER") {
+        ctx.fillStyle = "#ff2a85";
+        ctx.font = "bold 40px 'Segoe UI', sans-serif";
+        ctx.fillText("SET ENDED", CANVAS_W / 2, 235);
+
+        ctx.fillStyle = "#f3f6ff";
+        ctx.font = "20px 'Segoe UI', sans-serif";
+        ctx.fillText(`Final Score: ${this.score}  •  Reached Track ${this.level}`, CANVAS_W / 2, 285);
+
+        ctx.fillStyle = "#00f0ff";
+        ctx.font = "bold 20px 'Segoe UI', sans-serif";
+        ctx.fillText("Click or press ENTER to Play Again", CANVAS_W / 2, 345);
+      }
+      ctx.restore();
+    }
+
+    roundRect(ctx, x, y, w, h, r, fill, stroke) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + w, y, x + w, y + h, r);
+      ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r);
+      ctx.arcTo(x, y, x + w, y, r);
+      ctx.closePath();
+      if (fill) ctx.fill();
+      if (stroke) ctx.stroke();
+    }
+  }
+
+  // ============================================================================
+  // 5. BOOTSTRAP
+  // ============================================================================
+  window.addEventListener("DOMContentLoaded", () => {
+    const canvas = document.getElementById("gameCanvas");
+    const btnSound = document.getElementById("btnSound");
+    const btnRestart = document.getElementById("btnRestart");
+
+    const game = new DJPuzzleGame(canvas);
+
+    btnSound.addEventListener("click", () => {
+      const enabled = game.audio.toggle();
+      btnSound.textContent = enabled ? "Sound: ON" : "Sound: OFF";
+    });
+
+    btnRestart.addEventListener("click", () => {
+      game.startNewGame();
+    });
+  });
+})();
