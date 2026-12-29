@@ -9,10 +9,10 @@
 
   const GRID_ROWS = 7;
   const GRID_COLS = 7;
-  const TILE_SIZE = 62;
-  const TILE_GAP = 6;
+  const TILE_SIZE = 52;
+  const TILE_GAP = 5;
   const GRID_ORIGIN_X = 390;
-  const GRID_ORIGIN_Y = 75;
+  const GRID_ORIGIN_Y = 175;
 
   const INSTRUMENTS = {
     KICK:  { key: "KICK",  name: "Kick",  color: "#ff2a85", glow: "rgba(255, 42, 133, 0.55)", symbol: "◉" },
@@ -869,6 +869,9 @@
       const boardW = GRID_COLS * (TILE_SIZE + TILE_GAP) - TILE_GAP + 24;
       const boardH = GRID_ROWS * (TILE_SIZE + TILE_GAP) - TILE_GAP + 24;
 
+      // Target Rhythm Display above Player's Arrangement Area
+      this.renderTargetRhythm(ctx, GRID_ORIGIN_X - 12, 24, boardW);
+
       // Board container
       ctx.fillStyle = "#11162b";
       ctx.strokeStyle = "rgba(255, 42, 133, 0.25)";
@@ -877,9 +880,9 @@
 
       // Header above grid
       ctx.fillStyle = "#f3f6ff";
-      ctx.font = "bold 15px 'Segoe UI', sans-serif";
+      ctx.font = "bold 12px 'Segoe UI', sans-serif";
       ctx.textAlign = "left";
-      ctx.fillText("BEAT MIXER GRID — MATCH 3+ TO DROP", GRID_ORIGIN_X, 46);
+      ctx.fillText("PLAYER ARRANGEMENT AREA — MATCH 3+ TO DROP", GRID_ORIGIN_X, GRID_ORIGIN_Y - 18);
 
       // Draw tiles
       for (let r = 0; r < GRID_ROWS; r++) {
@@ -959,6 +962,54 @@
           ctx.restore();
         }
       }
+    }
+
+    renderTargetRhythm(ctx, x, y, width) {
+      const cfg = this.currentLevel || LEVELS[0];
+      const tracks = cfg.tracks || ["KICK", "SNARE", "HAT", "SYNTH"];
+      const rhythm = cfg.targetRhythm || [];
+      const panelH = 120;
+
+      ctx.save();
+      ctx.fillStyle = "#160b29";
+      ctx.strokeStyle = "rgba(0, 240, 255, 0.3)";
+      ctx.lineWidth = 1.5;
+      this.roundRect(ctx, x, y, width, panelH, 12, true, true);
+
+      ctx.fillStyle = "#00f0ff";
+      ctx.font = "bold 12px 'Segoe UI', sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText(`TARGET RHYTHM — ${cfg.name.toUpperCase()}`, x + 14, y + 20);
+
+      const trackColors = ["#ff2a85", "#00f0ff", "#ffe600", "#38ef7d"];
+      const rowStartY = y + 34;
+      const rowH = 20;
+
+      for (let t = 0; t < tracks.length; t++) {
+        const rowY = rowStartY + t * rowH;
+        const color = trackColors[t % trackColors.length];
+        const steps = rhythm[t] || [];
+
+        ctx.fillStyle = "#b5a3d4";
+        ctx.font = "bold 11px 'Segoe UI', sans-serif";
+        ctx.textAlign = "left";
+        ctx.fillText(tracks[t], x + 14, rowY + 11);
+
+        const slotStartX = x + 84;
+        const slotW = 24;
+        const slotGap = 8;
+
+        for (let s = 0; s < steps.length; s++) {
+          const sx = slotStartX + s * (slotW + slotGap);
+          const active = Boolean(steps[s]);
+
+          ctx.fillStyle = active ? color : "rgba(255, 255, 255, 0.08)";
+          ctx.strokeStyle = active ? color : "rgba(255, 255, 255, 0.16)";
+          ctx.lineWidth = 1;
+          this.roundRect(ctx, sx, rowY, slotW, 14, 4, true, true);
+        }
+      }
+      ctx.restore();
     }
 
     renderEffects(ctx) {
