@@ -4,14 +4,14 @@
   // ============================================================================
   // 1. CONFIGURATION & CONSTANTS
   // ============================================================================
-  const CANVAS_W = 800;
+  const CANVAS_W = 960;
   const CANVAS_H = 600;
 
   const GRID_ROWS = 7;
   const GRID_COLS = 7;
   const TILE_SIZE = 62;
   const TILE_GAP = 6;
-  const GRID_ORIGIN_X = 305;
+  const GRID_ORIGIN_X = 390;
   const GRID_ORIGIN_Y = 75;
 
   const TILE_TYPES = [
@@ -614,12 +614,18 @@
       const ctx = this.ctx;
       ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
 
-      // Background
+      // Background (Dark Purple with subtle neon radial glow)
       const bgGrad = ctx.createLinearGradient(0, 0, CANVAS_W, CANVAS_H);
-      bgGrad.addColorStop(0, "#0b0f1e");
-      bgGrad.addColorStop(1, "#070912");
+      bgGrad.addColorStop(0, "#1a0a2e");
+      bgGrad.addColorStop(0.5, "#130722");
+      bgGrad.addColorStop(1, "#0b0316");
       ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+      // Subtle neon border frame
+      ctx.strokeStyle = "rgba(0, 240, 255, 0.25)";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(1, 1, CANVAS_W - 2, CANVAS_H - 2);
 
       this.renderLeftDeck(ctx);
       this.renderGrid(ctx);
@@ -637,8 +643,8 @@
       const panelH = 544;
 
       // Deck Panel
-      ctx.fillStyle = "#11162b";
-      ctx.strokeStyle = "rgba(0, 240, 255, 0.22)";
+      ctx.fillStyle = "#1b0c2e";
+      ctx.strokeStyle = "rgba(255, 42, 133, 0.35)";
       ctx.lineWidth = 1.5;
       this.roundRect(ctx, panelX, panelY, panelW, panelH, 14, true, true);
 
