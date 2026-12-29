@@ -226,6 +226,7 @@
       this.combo = 0;
 
       this.selected = null; // { r, c }
+      this.hoverCell = null; // { r, c }
       this.cursor = { r: 3, c: 3 };
       this.isBusy = false;
       this.state = "START"; // START | LEVEL_SELECT | HOW_TO_PLAY | PLAYING | LEVEL_COMPLETE | GAME_OVER
@@ -265,8 +266,16 @@
 
     createTile(r, c, type) {
       const targetPos = this.getTilePixelPos(r, c);
+      const primaryInst = TILE_TYPES[type]?.key || "KICK";
+      const pool = (this.currentLevel && this.currentLevel.additionalTiles) || ["KICK", "SNARE", "HAT", "BASS", "LEAD"];
+      const validPool = pool.filter((k) => INSTRUMENTS[k]);
+      const secondInst = validPool.length > 0
+        ? validPool[Math.floor(Math.random() * validPool.length)]
+        : primaryInst;
+
       return {
         type,
+        steps: [primaryInst, Math.random() < 0.35 ? "" : secondInst],
         x: targetPos.x,
         y: targetPos.y,
         targetX: targetPos.x,
@@ -285,6 +294,7 @@
 
     startLevel(levelId = 1) {
       const cfg = LEVELS[levelId - 1] || LEVELS[0];
+      this.currentLevel = cfg;
       this.audio.init();
       this.score = 0;
       this.level = cfg.id;
@@ -618,7 +628,8 @@
           this.canvas.style.cursor = this.menuHover ? "pointer" : "default";
           return;
         }
-        this.canvas.style.cursor = "pointer";
+        this.hoverCell = getCellAt(x, y);
+        this.canvas.style.cursor = this.hoverCell ? "pointer" : "default";
 
         if (!this.dragStart || this.isBusy || this.state !== "PLAYING") return;
         const dx = x - this.dragStart.x;
@@ -878,15 +889,19 @@
 
           const info = TILE_TYPES[tile.type];
           const isSelected = this.selected && this.selected.r === r && this.selected.c === c;
+          const isHovered = this.hoverCell && this.hoverCell.r === r && this.hoverCell.c === c && this.state === "PLAYING";
           const isCursor = this.cursor.r === r && this.cursor.c === c && this.state === "PLAYING";
 
           ctx.save();
-          ctx.fillStyle = "#171e3a";
-          ctx.strokeStyle = isSelected ? "#ffffff" : info.color;
-          ctx.lineWidth = isSelected ? 3 : 1.8;
+          ctx.fillStyle = isHovered ? "#222b52" : "#171e3a";
+          ctx.strokeStyle = isSelected ? "#ffffff" : (isHovered ? "#00f0ff" : info.color);
+          ctx.lineWidth = isSelected ? 3 : (isHovered ? 2.4 : 1.8);
           if (isSelected) {
             ctx.shadowColor = "#ffffff";
-            ctx.shadowBlur = 14;
+            ctx.shadowBlur = 16;
+          } else if (isHovered) {
+            ctx.shadowColor = "#00f0ff";
+            ctx.shadowBlur = 12;
           } else {
             ctx.shadowColor = info.glow;
             ctx.shadowBlur = 6;
@@ -894,13 +909,45 @@
 
           this.roundRect(ctx, tile.x, tile.y, TILE_SIZE, TILE_SIZE, 10, true, true);
 
-          // Inner symbol
+          // Subtle divider between the two consecutive rhythm steps
           ctx.shadowBlur = 0;
-          ctx.fillStyle = info.color;
-          ctx.font = "bold 24px 'Segoe UI', sans-serif";
-          ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
-          ctx.fillText(info.symbol, tile.x + TILE_SIZE / 2, tile.y + TILE_SIZE / 2 + 1);
+          ctx.strokeStyle = "rgba(255, 255, 255, 0.12)";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(tile.x + TILE_SIZE / 2, tile.y + 8);
+          ctx.lineTo(tile.x + TILE_SIZE / 2, tile.y + TILE_SIZE - 8);
+          ctx.stroke();
+
+          // Render two consecutive rhythm steps as colored circular symbols
+          const steps = tile.steps || [info.key, ""];
+          const stepCenters = [tile.x + TILE_SIZE * 0.27, tile.x + TILE_SIZE * 0.73];
+          const centerY = tile.y + TILE_SIZE / 2;
+
+          for (let s = 0; s < 2; s++) {
+            const instKeys = parseStepInstruments(steps[s]);
+            if (instKeys.length === 0) {
+              // Silence indicator
+              ctx.fillStyle = "rgba(255, 255, 255, 0.15)";
+              ctx.beginPath();
+              ctx.arc(stepCenters[s], centerY, 4, 0, Math.PI * 2);
+              ctx.fill();
+            } else {
+              instKeys.forEach((key, idx) => {
+                const inst = INSTRUMENTS[key];
+                const offsetY = instKeys.length > 1 ? (idx - (instKeys.length - 1) / 2) * 14 : 0;
+                ctx.fillStyle = inst.color;
+                ctx.beginPath();
+                ctx.arc(stepCenters[s], centerY + offsetY, 9, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.fillStyle = "#11071f";
+                ctx.font = "bold 10px 'Segoe UI', sans-serif";
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+                ctx.fillText(inst.symbol, stepCenters[s], centerY + offsetY + 0.5);
+              });
+            }
+          }
 
           // Keyboard cursor indicator
           if (isCursor && !isSelected) {
