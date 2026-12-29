@@ -9,10 +9,10 @@
 
   const GRID_ROWS = 7;
   const GRID_COLS = 7;
-  const TILE_SIZE = 52;
+  const TILE_SIZE = 48;
   const TILE_GAP = 5;
   const GRID_ORIGIN_X = 390;
-  const GRID_ORIGIN_Y = 175;
+  const GRID_ORIGIN_Y = 160;
 
   const INSTRUMENTS = {
     KICK:  { key: "KICK",  name: "Kick",  color: "#ff2a85", glow: "rgba(255, 42, 133, 0.55)", symbol: "◉" },
@@ -226,6 +226,8 @@
       this.combo = 0;
 
       this.selected = null; // { r, c }
+      this.selectedTrayIndex = null; // index in this.trayTiles
+      this.trayTiles = [0, 1, 2, 3, 4];
       this.hoverCell = null; // { r, c }
       this.cursor = { r: 3, c: 3 };
       this.isBusy = false;
@@ -585,6 +587,20 @@
         return null;
       };
 
+      const getTrayIndexAt = (x, y) => {
+        const trayX = GRID_ORIGIN_X;
+        const trayY = 542;
+        const traySize = 44;
+        const trayGap = 10;
+        for (let i = 0; i < this.trayTiles.length; i++) {
+          const tx = trayX + i * (traySize + trayGap);
+          if (x >= tx && x <= tx + traySize && y >= trayY && y <= trayY + traySize) {
+            return i;
+          }
+        }
+        return -1;
+      };
+
       this.canvas.addEventListener("pointerdown", (e) => {
         const { x, y } = getCanvasCoords(e.clientX, e.clientY);
 
@@ -639,8 +655,34 @@
           return;
         }
 
+        const trayIdx = getTrayIndexAt(x, y);
+        if (trayIdx !== -1) {
+          this.selected = null;
+          this.selectedTrayIndex = this.selectedTrayIndex === trayIdx ? null : trayIdx;
+          this.audio.playSwap();
+          return;
+        }
+
         const cell = getCellAt(x, y);
-        if (!cell) return;
+        if (!cell) {
+          // Clicking outside cancels selection
+          this.selected = null;
+          this.selectedTrayIndex = null;
+          return;
+        }
+
+        // Place selected tray tile into an empty board slot
+        if (this.selectedTrayIndex !== null) {
+          if (this.grid[cell.r][cell.c] === null) {
+            const type = this.trayTiles[this.selectedTrayIndex];
+            this.grid[cell.r][cell.c] = this.createTile(cell.r, cell.c, type);
+            this.selectedTrayIndex = null;
+            this.audio.playSwap();
+            return;
+          }
+          // Clicking a non-empty slot cancels tray selection
+          this.selectedTrayIndex = null;
+        }
 
         this.cursor = { ...cell };
         this.dragStart = { x, y, cell };
@@ -706,6 +748,12 @@
             e.preventDefault();
             this.nextLevel();
           }
+          return;
+        }
+
+        if (e.key === "Escape") {
+          this.selected = null;
+          this.selectedTrayIndex = null;
           return;
         }
 
@@ -1017,6 +1065,52 @@
           ctx.restore();
         }
       }
+
+      this.renderTileTray(ctx);
+    }
+
+    renderTileTray(ctx) {
+      const trayX = GRID_ORIGIN_X;
+      const trayY = 542;
+      const traySize = 44;
+      const trayGap = 10;
+
+      ctx.save();
+      ctx.fillStyle = "#b5a3d4";
+      ctx.font = "bold 11px 'Segoe UI', sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText("TILE TRAY (Click to select, click empty slot to place):", trayX, trayY - 8);
+
+      for (let i = 0; i < this.trayTiles.length; i++) {
+        const type = this.trayTiles[i];
+        const info = TILE_TYPES[type];
+        const tx = trayX + i * (traySize + trayGap);
+        const isSelected = this.selectedTrayIndex === i;
+
+        ctx.fillStyle = isSelected ? "#26315e" : "#171e3a";
+        ctx.strokeStyle = isSelected ? "#ffffff" : info.color;
+        ctx.lineWidth = isSelected ? 3 : 1.8;
+        if (isSelected) {
+          ctx.shadowColor = "#ffffff";
+          ctx.shadowBlur = 14;
+        } else {
+          ctx.shadowBlur = 0;
+        }
+        this.roundRect(ctx, tx, trayY, traySize, traySize, 8, true, true);
+
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = info.color;
+        ctx.beginPath();
+        ctx.arc(tx + traySize / 2, trayY + traySize / 2, 11, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#11071f";
+        ctx.font = "bold 12px 'Segoe UI', sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(info.symbol, tx + traySize / 2, trayY + traySize / 2 + 0.5);
+      }
+      ctx.restore();
     }
 
     renderTargetRhythm(ctx, x, y, width) {
