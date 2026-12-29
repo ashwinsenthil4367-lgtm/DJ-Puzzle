@@ -602,6 +602,25 @@
         return -1;
       };
 
+      this.canvas.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        if (this.state !== "PLAYING" || this.isBusy) return;
+        const { x, y } = getCanvasCoords(e.clientX, e.clientY);
+        const cell = getCellAt(x, y);
+        if (!cell) return;
+        const tile = this.grid[cell.r][cell.c];
+        if (!tile) return;
+        if (tile.locked) {
+          this.triggerLockedFeedback(cell);
+        } else {
+          this.grid[cell.r][cell.c] = null;
+          if (this.selected && this.selected.r === cell.r && this.selected.c === cell.c) {
+            this.selected = null;
+          }
+          this.audio.playSwap();
+        }
+      });
+
       this.canvas.addEventListener("pointerdown", (e) => {
         const { x, y } = getCanvasCoords(e.clientX, e.clientY);
 
@@ -798,6 +817,17 @@
       });
 
       window.addEventListener("keydown", (e) => {
+        if (this.state === "PAUSED") {
+          if (e.key === "p" || e.key === "P" || e.key === "Escape") {
+            e.preventDefault();
+            this.state = "PLAYING";
+          } else if (e.key === "r" || e.key === "R") {
+            e.preventDefault();
+            this.startLevel(this.level);
+          }
+          return;
+        }
+
         if (this.state === "START" || this.state === "GAME_OVER") {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
@@ -813,14 +843,51 @@
           return;
         }
 
-        if (e.key === "Escape") {
-          this.selected = null;
-          this.selectedTrayIndex = null;
+        if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " ", "Backspace", "Delete"].includes(e.key)) {
+          e.preventDefault();
+        }
+
+        if (e.key === "p" || e.key === "P" || e.key === "Escape") {
+          if (this.selected !== null || this.selectedTrayIndex !== null) {
+            this.selected = null;
+            this.selectedTrayIndex = null;
+          } else {
+            this.state = "PAUSED";
+          }
           return;
         }
 
-        if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(e.key)) {
-          e.preventDefault();
+        if (e.key === "r" || e.key === "R") {
+          this.startLevel(this.level);
+          return;
+        }
+
+        if (e.key === "t" || e.key === "T") {
+          // Test the mix: play a quick sequence of the current cursor row
+          const row = this.grid[this.cursor.r] || [];
+          row.forEach((tile, idx) => {
+            if (tile) {
+              setTimeout(() => {
+                this.audio.playStep(tile.steps || TILE_TYPES[tile.type].key);
+                this.eqBars[idx % this.eqBars.length] = 0.85;
+              }, idx * 90);
+            }
+          });
+          return;
+        }
+
+        if (e.key === "Backspace" || e.key === "Delete") {
+          const tile = this.grid[this.cursor.r]?.[this.cursor.c];
+          if (tile) {
+            if (tile.locked) {
+              this.triggerLockedFeedback(this.cursor);
+            } else {
+              this.grid[this.cursor.r][this.cursor.c] = null;
+              this.selected = null;
+              this.audio.playSwap();
+            }
+          }
+          return;
         }
 
         if (e.key === "ArrowUp") this.cursor.r = Math.max(0, this.cursor.r - 1);
@@ -830,8 +897,23 @@
 
         if (e.key === " " || e.key === "Enter") {
           const cell = { ...this.cursor };
+          if (this.selectedTrayIndex !== null) {
+            const existing = this.grid[cell.r][cell.c];
+            if (existing && existing.locked) {
+              this.triggerLockedFeedback(cell);
+            } else {
+              this.grid[cell.r][cell.c] = this.createTile(cell.r, cell.c, this.trayTiles[this.selectedTrayIndex]);
+              this.selectedTrayIndex = null;
+              this.audio.playSwap();
+            }
+            return;
+          }
           if (!this.selected) {
-            this.selected = cell;
+            if (this.grid[cell.r]?.[cell.c]?.locked) {
+              this.triggerLockedFeedback(cell);
+            } else {
+              this.selected = cell;
+            }
           } else if (this.selected.r === cell.r && this.selected.c === cell.c) {
             this.selected = null;
           } else {
@@ -1391,6 +1473,14 @@
 
         ctx.textAlign = "center";
         this.drawMenuButton(ctx, 380, 470, 200, 52, "BACK", "#00f0ff", "#11071f", this.menuHover === "BACK");
+      } else if (this.state === "PAUSED") {
+        ctx.fillStyle = "#00f0ff";
+        ctx.font = "bold 42px 'Segoe UI', sans-serif";
+        ctx.fillText("PAUSED", CANVAS_W / 2, 240);
+
+        ctx.fillStyle = "#d9ccf2";
+        ctx.font = "18px 'Segoe UI', sans-serif";
+        ctx.fillText("Press P or ESC to Resume  •  Press R to Restart", CANVAS_W / 2, 295);
       } else if (this.state === "LEVEL_COMPLETE") {
         ctx.fillStyle = "#38ef7d";
         ctx.font = "bold 38px 'Segoe UI', sans-serif";
