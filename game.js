@@ -326,6 +326,7 @@
       this.grid = [];
       this.particles = [];
       this.floatingTexts = [];
+      this.hazards = [];
 
       this.score = STARTING_SCORE;
       this.level = 1;
@@ -438,6 +439,51 @@
       this.isBusy = false;
       this.state = "PLAYING";
       this.initGrid();
+      this.initHazards(cfg.hazardType);
+    }
+
+    initHazards(hazardType) {
+      this.hazards = [];
+      const boardW = GRID_COLS * (TILE_SIZE + TILE_GAP) - TILE_GAP;
+      const boardH = GRID_ROWS * (TILE_SIZE + TILE_GAP) - TILE_GAP;
+
+      if (hazardType === "NONE") return;
+
+      // Type 1: Horizontal moving hazard
+      this.hazards.push({
+        kind: "HORIZONTAL",
+        x: GRID_ORIGIN_X + 20,
+        y: GRID_ORIGIN_Y + 2 * (TILE_SIZE + TILE_GAP) + TILE_SIZE / 2,
+        vx: 115,
+        vy: 0,
+        radius: 12,
+        cooldown: 0
+      });
+
+      if (hazardType === "STATIC_INTERFERENCE" || hazardType === "TEMPO_SURGE") {
+        // Type 2: Bouncing hazard within board boundaries
+        this.hazards.push({
+          kind: "BOUNCING",
+          x: GRID_ORIGIN_X + boardW * 0.7,
+          y: GRID_ORIGIN_Y + boardH * 0.3,
+          vx: 125,
+          vy: 95,
+          radius: 12,
+          cooldown: 0
+        });
+      }
+
+      if (hazardType === "TEMPO_SURGE") {
+        this.hazards.push({
+          kind: "BOUNCING",
+          x: GRID_ORIGIN_X + boardW * 0.3,
+          y: GRID_ORIGIN_Y + boardH * 0.75,
+          vx: -110,
+          vy: 120,
+          radius: 12,
+          cooldown: 0
+        });
+      }
     }
 
     startNewGame() {
@@ -1101,13 +1147,14 @@
         this.menuAlpha = Math.min(1, this.menuAlpha + dt * 4.5);
       }
 
-      // Countdown timer during active gameplay
+      // Countdown timer & moving hazards during active gameplay
       if (this.state === "PLAYING") {
         this.timeLeft = Math.max(0, this.timeLeft - dt);
         if (this.timeLeft <= 0) {
           this.state = "GAME_OVER";
           this.audio.playGameOver();
         }
+        this.updateHazards(dt);
       }
 
       // Spin turntable proportionally to BPM
@@ -1139,6 +1186,51 @@
 
       this.floatingTexts.forEach((ft) => ft.update());
       this.floatingTexts = this.floatingTexts.filter((ft) => ft.alpha > 0);
+    }
+
+    updateHazards(dt) {
+      const minX = GRID_ORIGIN_X;
+      const maxX = GRID_ORIGIN_X + GRID_COLS * (TILE_SIZE + TILE_GAP) - TILE_GAP;
+      const minY = GRID_ORIGIN_Y;
+      const maxY = GRID_ORIGIN_Y + GRID_ROWS * (TILE_SIZE + TILE_GAP) - TILE_GAP;
+
+      for (const h of this.hazards) {
+        if (h.cooldown > 0) h.cooldown = Math.max(0, h.cooldown - dt);
+
+        h.x += h.vx * dt;
+        h.y += h.vy * dt;
+
+        if (h.kind === "HORIZONTAL") {
+          if (h.x > maxX) h.x = minX;
+          if (h.x < minX) h.x = maxX;
+        } else {
+          // Bouncing within board boundaries
+          if (h.x - h.radius < minX) { h.x = minX + h.radius; h.vx = Math.abs(h.vx); }
+          if (h.x + h.radius > maxX) { h.x = maxX - h.radius; h.vx = -Math.abs(h.vx); }
+          if (h.y - h.radius < minY) { h.y = minY + h.radius; h.vy = Math.abs(h.vy); }
+          if (h.y + h.radius > maxY) { h.y = maxY - h.radius; h.vy = -Math.abs(h.vy); }
+        }
+
+        // Collision detection with unlocked occupied slots
+        const c = Math.floor((h.x - GRID_ORIGIN_X) / (TILE_SIZE + TILE_GAP));
+        const r = Math.floor((h.y - GRID_ORIGIN_Y) / (TILE_SIZE + TILE_GAP));
+        if (r >= 0 && r < GRID_ROWS && c >= 0 && c < GRID_COLS && h.cooldown <= 0) {
+          const tile = this.grid[r][c];
+          if (tile && !tile.locked) {
+            this.grid[r][c] = null;
+            this.score = Math.max(0, this.score - 50);
+            h.cooldown = 0.65;
+            this.audio.playObstacle();
+
+            const cx = tile.x + TILE_SIZE / 2;
+            const cy = tile.y + TILE_SIZE / 2;
+            for (let p = 0; p < 8; p++) {
+              this.particles.push(new Particle(cx, cy, "#ff2a85"));
+            }
+            this.floatingTexts.push(new FloatingText(cx, cy, "-50 HAZARD!", "#ff2a85"));
+          }
+        }
+      }
     }
 
     render() {
@@ -1479,6 +1571,26 @@
     }
 
     renderEffects(ctx) {
+      // Render moving hazards
+      for (const h of this.hazards) {
+        ctx.save();
+        const color = h.kind === "HORIZONTAL" ? "#ff2a85" : "#ffe600";
+        ctx.fillStyle = color;
+        ctx.shadowColor = color;
+        ctx.shadowBlur = 14;
+        ctx.beginPath();
+        ctx.arc(h.x, h.y, h.radius, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = "#11071f";
+        ctx.font = "bold 11px 'Segoe UI', sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(h.kind === "HORIZONTAL" ? "⚡" : "✦", h.x, h.y + 0.5);
+        ctx.restore();
+      }
+
       this.particles.forEach((p) => p.draw(ctx));
       this.floatingTexts.forEach((ft) => ft.draw(ctx));
 
