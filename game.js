@@ -24,13 +24,7 @@
 
   const INITIAL_MOVES = 25;
   const BASE_TARGET_SCORE = 1200;
-
-  const LEVELS = [
-    { id: 1, name: "First Groove", bpm: 110, target: 1200, moves: 25 },
-    { id: 2, name: "Two Decks",    bpm: 125, target: 1800, moves: 25 },
-    { id: 3, name: "Loop Lab",     bpm: 140, target: 2500, moves: 22 },
-    { id: 4, name: "Headliner",    bpm: 160, target: 3400, moves: 20 }
-  ];
+  const LEVELS = window.DJ_LEVELS || [];
 
   // ============================================================================
   // 2. PROCEDURAL WEB AUDIO ENGINE (No external assets required)
