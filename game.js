@@ -786,6 +786,10 @@
             }
           }
           if (x >= 380 && x <= 580 && y >= 475 && y <= 527) return "BACK";
+        } else if (this.state === "PAUSED") {
+          if (x >= 360 && x <= 600 && y >= 250 && y <= 300) return "RESUME";
+          if (x >= 360 && x <= 600 && y >= 316 && y <= 366) return "RESTART";
+          if (x >= 360 && x <= 600 && y >= 382 && y <= 432) return "MENU";
         } else if (this.state === "HOW_TO_PLAY") {
           // Back button
           if (x >= 380 && x <= 580 && y >= 470 && y <= 522) return "BACK";
@@ -864,6 +868,22 @@
         if (this.state === "HOW_TO_PLAY") {
           const btn = getButtonAt(x, y);
           if (btn === "BACK") {
+            this.audio.playSwap();
+            this.menuAlpha = 0;
+            this.state = "START";
+          }
+          return;
+        }
+
+        if (this.state === "PAUSED") {
+          const btn = getButtonAt(x, y);
+          if (btn === "RESUME") {
+            this.audio.playSwap();
+            this.state = "PLAYING";
+          } else if (btn === "RESTART") {
+            this.audio.playSwap();
+            this.startLevel(this.level);
+          } else if (btn === "MENU") {
             this.audio.playSwap();
             this.menuAlpha = 0;
             this.state = "START";
@@ -950,7 +970,7 @@
       this.canvas.addEventListener("pointermove", (e) => {
         const { x, y } = getCanvasCoords(e.clientX, e.clientY);
 
-        if (this.state === "START" || this.state === "LEVEL_SELECT" || this.state === "HOW_TO_PLAY") {
+        if (this.state === "START" || this.state === "LEVEL_SELECT" || this.state === "HOW_TO_PLAY" || this.state === "PAUSED") {
           this.menuHover = getButtonAt(x, y);
           this.canvas.style.cursor = this.menuHover ? "pointer" : "default";
           return;
@@ -1759,13 +1779,18 @@
         ctx.textAlign = "center";
         this.drawMenuButton(ctx, 380, 470, 200, 52, "BACK", "#00f0ff", "#11071f", this.menuHover === "BACK");
       } else if (this.state === "PAUSED") {
-        ctx.fillStyle = "#00f0ff";
-        ctx.font = "bold 42px 'Segoe UI', sans-serif";
-        ctx.fillText("PAUSED", CANVAS_W / 2, 240);
+        ctx.fillStyle = "rgba(27, 12, 46, 0.95)";
+        ctx.strokeStyle = "rgba(0, 240, 255, 0.45)";
+        ctx.lineWidth = 2;
+        this.roundRect(ctx, 290, 140, 380, 330, 18, true, true);
 
-        ctx.fillStyle = "#d9ccf2";
-        ctx.font = "18px 'Segoe UI', sans-serif";
-        ctx.fillText("Press P or ESC to Resume  •  Press R to Restart", CANVAS_W / 2, 295);
+        ctx.fillStyle = "#00f0ff";
+        ctx.font = "bold 36px 'Segoe UI', sans-serif";
+        ctx.fillText("PAUSED", CANVAS_W / 2, 200);
+
+        this.drawMenuButton(ctx, 360, 250, 240, 50, "RESUME", "#00f0ff", "#11071f", this.menuHover === "RESUME");
+        this.drawMenuButton(ctx, 360, 316, 240, 50, "RESTART LEVEL", "#ffe600", "#11071f", this.menuHover === "RESTART");
+        this.drawMenuButton(ctx, 360, 382, 240, 50, "MAIN MENU", "#ff2a85", "#ffffff", this.menuHover === "MENU", true);
       } else if (this.state === "LEVEL_COMPLETE") {
         ctx.fillStyle = "#38ef7d";
         ctx.font = "bold 38px 'Segoe UI', sans-serif";
