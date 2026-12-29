@@ -51,6 +51,8 @@
   }
 
   const INITIAL_MOVES = 25;
+  const STARTING_SCORE = 500;
+  const MAX_ATTEMPTS = 5;
   const BASE_TARGET_SCORE = 1200;
   const LEVELS = window.DJ_LEVELS || [];
 
@@ -325,11 +327,14 @@
       this.particles = [];
       this.floatingTexts = [];
 
-      this.score = 0;
+      this.score = STARTING_SCORE;
       this.level = 1;
       this.unlockedLevel = 1;
       this.bpm = 110;
       this.movesLeft = INITIAL_MOVES;
+      this.attemptsLeft = MAX_ATTEMPTS;
+      this.timeLeft = 90;
+      this.lastBonus = 0;
       this.targetScore = BASE_TARGET_SCORE;
       this.combo = 0;
 
@@ -420,10 +425,13 @@
       const cfg = LEVELS[levelId - 1] || LEVELS[0];
       this.currentLevel = cfg;
       this.audio.init();
-      this.score = 0;
+      this.score = STARTING_SCORE;
       this.level = cfg.id;
       this.bpm = cfg.bpm;
       this.movesLeft = cfg.moves;
+      this.attemptsLeft = MAX_ATTEMPTS;
+      this.timeLeft = cfg.timeLimit || 90;
+      this.lastBonus = 0;
       this.targetScore = cfg.target;
       this.combo = 0;
       this.selected = null;
@@ -481,10 +489,17 @@
 
       const matches = this.findMatches();
       if (matches.length === 0) {
-        // Revert swap
+        // Incorrect mix/swap: deduct 100 points (never negative) & 1 attempt
         this.audio.playInvalid();
+        this.score = Math.max(0, this.score - 100);
+        this.attemptsLeft = Math.max(0, this.attemptsLeft - 1);
+        this.floatingTexts.push(new FloatingText(GRID_ORIGIN_X + 180, GRID_ORIGIN_Y + 40, "-100 (WRONG MIX)", "#ff2a85"));
         this.swapTilesInGrid(a, b);
         await this.wait(180);
+        if (this.attemptsLeft <= 0) {
+          this.state = "GAME_OVER";
+          this.audio.playGameOver();
+        }
         this.isBusy = false;
         return;
       }
@@ -495,12 +510,16 @@
 
       // Check win / lose conditions
       if (this.score >= this.targetScore) {
+        const timeBonus = Math.floor(this.timeLeft * 10);
+        const attemptBonus = this.attemptsLeft * 100;
+        this.lastBonus = timeBonus + attemptBonus;
+        this.score += this.lastBonus;
         if (this.level >= this.unlockedLevel && this.unlockedLevel < LEVELS.length) {
           this.unlockedLevel = this.level + 1;
         }
         this.state = "LEVEL_COMPLETE";
         this.audio.playLevelUp();
-      } else if (this.movesLeft <= 0) {
+      } else if (this.movesLeft <= 0 || this.attemptsLeft <= 0) {
         this.state = "GAME_OVER";
         this.audio.playGameOver();
       }
@@ -1082,6 +1101,15 @@
         this.menuAlpha = Math.min(1, this.menuAlpha + dt * 4.5);
       }
 
+      // Countdown timer during active gameplay
+      if (this.state === "PLAYING") {
+        this.timeLeft = Math.max(0, this.timeLeft - dt);
+        if (this.timeLeft <= 0) {
+          this.state = "GAME_OVER";
+          this.audio.playGameOver();
+        }
+      }
+
       // Spin turntable proportionally to BPM
       const rps = this.bpm / 120;
       this.vinylAngle += rps * Math.PI * 2 * dt;
@@ -1202,9 +1230,9 @@
       // Stats
       ctx.textAlign = "left";
       this.drawStatBox(ctx, panelX + 18, 260, panelW - 36, 56, "SCORE", `${this.score}`, "#00f0ff");
-      this.drawStatBox(ctx, panelX + 18, 328, panelW - 36, 56, "TARGET", `${this.targetScore}`, "#ffb800");
-      this.drawStatBox(ctx, panelX + 18, 396, 102, 56, "MOVES", `${this.movesLeft}`, this.movesLeft <= 5 ? "#ff2a85" : "#38ef7d");
-      this.drawStatBox(ctx, panelX + 130, 396, 102, 56, "TRACK", `LVL ${this.level}`, "#9d4edd");
+      this.drawStatBox(ctx, panelX + 18, 328, panelW - 36, 56, "TARGET", `${this.targetScore}`, "#ffe600");
+      this.drawStatBox(ctx, panelX + 18, 396, 102, 56, "ATTEMPTS", `${this.attemptsLeft}/${MAX_ATTEMPTS}`, this.attemptsLeft <= 2 ? "#ff2a85" : "#38ef7d");
+      this.drawStatBox(ctx, panelX + 130, 396, 102, 56, "TIME", `${Math.ceil(this.timeLeft)}s`, this.timeLeft <= 15 ? "#ff2a85" : "#9d4edd");
 
       // Equalizer Visualizer
       const eqX = panelX + 20;
@@ -1633,7 +1661,7 @@
 
         ctx.fillStyle = "#f3f6ff";
         ctx.font = "20px 'Segoe UI', sans-serif";
-        ctx.fillText(`Score: ${this.score}  •  Next BPM: ${Math.min(180, this.bpm + 10)}`, CANVAS_W / 2, 285);
+        ctx.fillText(`Score: ${this.score}  •  Bonus: +${this.lastBonus}`, CANVAS_W / 2, 285);
 
         ctx.fillStyle = "#00f0ff";
         ctx.font = "bold 20px 'Segoe UI', sans-serif";
